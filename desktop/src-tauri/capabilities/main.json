@@ -19,6 +19,7 @@
 		"fs:allow-mkdir",
 		"fs:allow-write-text-file",
 		"fs:allow-read-dir",
+		"fs:allow-lstat",
 		"fs:allow-read-text-file",
 		"fs:allow-app-write",
 		"os:allow-arch",
