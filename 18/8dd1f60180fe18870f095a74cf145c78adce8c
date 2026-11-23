@@ -1,0 +1,21 @@
+docs/superpowers/specs/2026-11-23-personal-workspace-design.md
+  s_bfca3814bb5690::t_fb48265e18edf6 1-26
+docs/superpowers/plans/2026-11-23-personal-workspace.md
+  s_bfca3814bb5690::t_fb48265e18edf6 1-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "188dd1f60180fe18870f095a74cf145c78adce8c",
+  "prompts": {},
+  "sessions": {
+    "s_bfca3814bb5690": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1a1a8-eb4a-74d1-87ae-312378c040cb",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
