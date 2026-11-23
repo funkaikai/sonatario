@@ -57,8 +57,8 @@
 ### Task 5: 验证和交付
 
 - [x] 运行新增针对测试、全量 `pnpm test`、`pnpm exec tsc --noEmit`、ESLint。
-- [ ] 执行生产构建和本地 UI 验证，不调用收费 API。
-- [ ] 生成分支测试包并校验签名，保留基线包；提交本轮实现并报告两个提交及包路径。
+- [x] 执行生产构建和本地 UI 验证，不调用收费 API。
+- [x] 生成分支测试包并校验签名，保留基线包；提交本轮实现并报告两个提交及包路径。
 
 ## 验证记录（2026-11-23）
 
@@ -68,4 +68,8 @@
 - 本地浏览器 mock 验证：文字记录保存、整理为独立笔记、关联待办、完成和重新打开、来源导航、跨页面编辑草稿保留；没有调用收费云服务。
 - 新增持久化验证使用内存文件系统模拟：覆盖重载、并发写入、磁盘失败、损坏文件保护、更新冲突、符号链接拒绝和 Windows 替换恢复；尚未实测原生应用中的云录音及操作系统异常断电。
 - 基线 Rust 验证为 381 通过、8 忽略；本轮无 Rust 源码变更。
-- macOS 生产包正在构建，完成后记录路径与签名结果。
+- 原生权限补充：明确授予 `fs:allow-lstat`，增加静态 capability 回归测试，单项通过；TypeScript 与该文件 ESLint 复查通过。
+- macOS Apple Silicon 生产包：`target/releases/Sonatario-3.2.2-personal-fc8f386a.app` / `.zip`，对应功能和权限代码提交 `fc8f386a`。
+- 本地 ad hoc 签名及 `codesign --verify --deep --strict` 通过；未做 Apple Developer ID 签名或公证。
+- 新分支 ZIP SHA-256：`923aeb7048bc924053b0221f90ef63fde7113cee3081b83cca919c24de682b34`。
+- 基线包：`target/releases/Sonatario-3.2.2-20375dd4.zip`，保留供比较与回退。没有替换本机安装或推送远端。
