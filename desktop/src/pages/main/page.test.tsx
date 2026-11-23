@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MainPage from './page'
+import { useNotebook } from '~/providers/notebook'
 
 const mocks = vi.hoisted(() => ({ useSession: vi.fn() }))
 vi.mock('./session', () => ({
@@ -13,14 +14,19 @@ vi.mock('./session', () => ({
 vi.mock('~/components/layout', () => ({
 	SIDEBAR_STORAGE_KEY: 'test:sidebar',
 	TOGGLE_SIDEBAR_EVENT: 'test:toggle-sidebar',
-	default: ({ children, sidebar, bottomBar }: { children: ReactNode; sidebar: ReactNode; bottomBar: ReactNode }) => (
-		<div>{sidebar}<main>{children}</main>{bottomBar}</div>
+	default: ({ children, sidebar, bottomBar, focusBottomBar }: { children: ReactNode; sidebar: ReactNode; bottomBar: ReactNode; focusBottomBar?: boolean }) => (
+		<div>
+			{sidebar}
+			<main hidden={focusBottomBar}>{children}</main>
+			{bottomBar}
+		</div>
 	),
 }))
 vi.mock('./components/idle-hero', () => ({
+	MediaInputProgress: () => <div data-testid="composer-progress">输入处理提示</div>,
 	default: () => {
-		const { queue } = mocks.useSession()
-		return <button onClick={queue.enqueue}>导入音频</button>
+		const { queue, composer } = mocks.useSession()
+		return <><button onClick={queue.enqueue}>导入音频</button>{composer && <div data-testid="composer-progress">输入处理提示</div>}</>
 	},
 }))
 vi.mock('./components/session-view', () => ({
@@ -36,33 +42,72 @@ vi.mock('./components/session-view', () => ({
 	},
 }))
 vi.mock('./components/recents-sidebar', () => ({
-	default: () => <button onClick={mocks.useSession().startNew}>侧栏新建</button>,
+	default: () => {
+		const session = mocks.useSession()
+		const notebook = useNotebook()
+		return <><button onClick={notebook.show}>打开笔记库</button><button onClick={session.startNew}>侧栏新建</button><button onClick={session.resumeInput}>返回待处理输入</button>
+			{session.queue.jobs.map((job: TestJob) => <button key={job.id} onClick={() => session.queue.selectJob(job.id)}>查看{job.name}</button>)}</>
+	},
 }))
-vi.mock('./components/player-bar', () => ({ default: () => <div data-testid="player">播放器</div> }))
+vi.mock('./components/transcript-audio', () => ({ default: () => null }))
+vi.mock('./components/notebook-library', () => ({ default: () => {
+	const notebook = useNotebook()
+	return <section aria-label="笔记库"><button onClick={notebook.close}>返回文稿</button></section>
+} }))
+vi.mock('~/providers/favorites', () => ({ FavoritesProvider: ({ children }: { children: ReactNode }) => children }))
+vi.mock('./components/favorites-dialog', () => ({ default: () => null }))
+vi.mock('./components/media-collection-dialog', () => ({ default: () => null }))
+vi.mock('./components/transcript-chat', () => ({ default: ({ onFocusChange }: { onFocusChange: (value: boolean) => void }) => <div data-testid="document-chat">文稿对话
+	<button onClick={() => onFocusChange(true)}>专注对话</button><button onClick={() => onFocusChange(false)}>返回原文</button></div> }))
+vi.mock('./components/process-workspace', () => ({ default: ({ children, renderLayout }: { children: ReactNode; renderLayout: (content: ReactNode, actions: ReactNode) => ReactNode }) => renderLayout(<div data-testid="process-workspace">{children}</div>, null) }))
 
 type Status = 'cancelled' | 'done' | 'running'
-interface TestJob { id: string; name: string; status: Status }
+interface TestJob {
+	id: string
+	name: string
+	status: Status
+}
 interface TestSession {
 	mode: 'idle' | 'working' | 'done'
 	dragging: boolean
-	queue: { jobs: TestJob[]; selectedJob: TestJob | null; enqueue: () => void }
+	queue: { jobs: TestJob[]; selectedJob: TestJob | null; enqueue: () => void; selectJob: (id: string) => void }
 	startNew: () => void
+	resumeInput: () => void
+	composer?: { preparing: boolean; deciding?: boolean; files: { name: string; path: string }[]; items: { id: string; stage: string; error?: string }[]; notice: string | null; error?: string | null }
+	recording?: { isRecording: boolean }
+	realtime?: { starting: boolean; finalizing: boolean }
 }
 const Context = createContext<TestSession | null>(null)
 
-function Fixture({ status }: { status: Status }) {
+function Fixture({ status, hasNotice = false, background = 'none', live = 'none' }: { status: Status; hasNotice?: boolean; background?: 'none' | 'failure' | 'preparing' | 'deciding' | 'files'; live?: 'none' | 'recording' | 'connecting' | 'finalizing' }) {
 	const [jobs, setJobs] = useState<TestJob[]>([{ id: 'old', name: '原任务', status }])
+	const [selectedId, setSelectedId] = useState<string | null>('old')
 	const session: TestSession = {
 		mode: jobs.length === 0 ? 'idle' : jobs.some((job) => job.status === 'running') ? 'working' : 'done',
 		dragging: false,
+		recording: { isRecording: live === 'recording' },
+		realtime: { starting: live === 'connecting', finalizing: live === 'finalizing' },
 		queue: {
 			jobs,
-			selectedJob: jobs[0] ?? null,
-			enqueue: () => setJobs([{ id: 'new', name: '新任务', status: 'running' }]),
+			selectedJob: jobs.find((job) => job.id === selectedId) ?? null,
+			selectJob: setSelectedId,
+			enqueue: () => {
+				setJobs((all) => [...all, { id: 'new', name: '新任务', status: 'running' }])
+				setSelectedId('new')
+			},
 		},
-		startNew: () => setJobs([]),
+		startNew: () => setSelectedId(null),
+		resumeInput: () => setSelectedId(null),
+		composer: hasNotice || background !== 'none' ? { preparing: background === 'preparing', deciding: background === 'deciding',
+			files: background === 'files' ? [{ name: '其他音频', path: '/other.wav' }] : [],
+			items: background === 'failure' ? [{ id: 'other', stage: 'error', error: 'HTTP 412' }] : [],
+			notice: hasNotice ? '请补充视频链接' : null } : undefined,
 	}
-	return <Context.Provider value={session}><MainPage /></Context.Provider>
+	return (
+		<Context.Provider value={session}>
+			<MainPage />
+		</Context.Provider>
+	)
 }
 
 beforeEach(() => {
@@ -72,17 +117,85 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('starting a new transcription session', () => {
-	it.each(['cancelled', 'done'] as const)('returns directly to import after a %s job, then opens a new task', (status) => {
-		render(<Fixture status={status} />)
+	it('uses the main pane for the library and restores the selected reader and chat on return', () => {
+		render(<Fixture status="done" />)
+		fireEvent.click(screen.getByRole('button', { name: '打开笔记库' }))
+		expect(screen.getByRole('region', { name: '笔记库' })).toBeTruthy()
+		expect(screen.queryByTestId('session-view')).toBeNull()
+		expect(screen.queryByTestId('document-chat')).toBeNull()
+		fireEvent.click(screen.getByRole('button', { name: '返回文稿' }))
 		expect(screen.getByText('原任务')).toBeTruthy()
-		expect(screen.getByTestId('player')).toBeTruthy()
+		expect(screen.getByTestId('document-chat')).toBeTruthy()
+	})
+	it('hides the mounted reader and process workspace while chat is focused and restores them', () => {
+		render(<Fixture status="done" />)
+		const reader = screen.getByTestId('session-view')
+		fireEvent.click(screen.getByRole('button', { name: '专注对话' }))
+		expect(screen.getByRole('main', { hidden: true }).hidden).toBe(true)
+		expect(screen.getByTestId('session-view')).toBe(reader)
+		expect(screen.getByTestId('document-chat')).toBeTruthy()
+		fireEvent.click(screen.getByRole('button', { name: '返回原文' }))
+		expect(screen.getByRole('main').hidden).toBe(false)
+		fireEvent.click(screen.getByRole('button', { name: '专注对话' }))
+		fireEvent.click(screen.getByRole('button', { name: '侧栏新建' }))
+		expect(screen.getByRole('main').hidden).toBe(false)
+		expect(screen.getByRole('button', { name: '导入音频' })).toBeTruthy()
+	})
+	it('keeps the unified sidebar open after submitting a second task', () => {
+		render(<Fixture status="running" />)
+		fireEvent.click(screen.getByRole('button', { name: /^新建$/ }))
+		fireEvent.click(screen.getByRole('button', { name: '导入音频' }))
+		expect(screen.getByRole('button', { name: '侧栏新建' })).toBeTruthy()
+		expect(window.localStorage.getItem('test:sidebar')).not.toBe('collapsed')
+	})
+
+	it('opens a fresh composer while a background task remains in progress', () => {
+		render(<Fixture status="running" />)
 		fireEvent.click(screen.getByRole('button', { name: /^新建$/ }))
 		expect(screen.getByRole('button', { name: '导入音频' })).toBeTruthy()
 		expect(screen.queryByTestId('session-view')).toBeNull()
-		expect(screen.queryByTestId('player')).toBeNull()
+		expect(screen.queryByTestId('document-chat')).toBeNull()
 		fireEvent.click(screen.getByRole('button', { name: '导入音频' }))
 		expect(screen.getByText('新任务')).toBeTruthy()
-		expect(screen.getByTestId('player')).toBeTruthy()
+	})
+
+	it.each(['recording', 'connecting', 'finalizing'] as const)('shows the recording panel above an existing result while %s', (live) => {
+		render(<Fixture status="done" live={live} />)
+		expect(screen.getByRole('button', { name: '导入音频' })).toBeTruthy()
+		expect(screen.queryByTestId('session-view')).toBeNull()
+	})
+	it('keeps input guidance on the input page and restores it without clearing the selected result', () => {
+		render(<Fixture status="done" hasNotice />)
+		expect(screen.queryByTestId('composer-progress')).toBeNull()
+		expect(screen.getByTestId('session-view')).toBeTruthy()
+		fireEvent.click(screen.getByRole('button', { name: '返回待处理输入' }))
+		expect(screen.getByTestId('composer-progress')).toBeTruthy()
+		fireEvent.click(screen.getByRole('button', { name: '查看原任务' }))
+		expect(screen.queryByTestId('composer-progress')).toBeNull()
+		expect(screen.getByText('原任务')).toBeTruthy()
+	})
+	it.each(['failure', 'preparing', 'deciding', 'files'] as const)('keeps the selected transcript and document chat visible while another input has %s', (background) => {
+		render(<Fixture status="running" background={background} />)
+		expect(screen.getByTestId('session-view')).toBeTruthy()
+		expect(screen.getByTestId('document-chat')).toBeTruthy()
+		expect(screen.queryByTestId('composer-progress')).toBeNull()
+		fireEvent.click(screen.getByRole('button', { name: '返回待处理输入' }))
+		expect(screen.getByTestId('composer-progress')).toBeTruthy()
+		fireEvent.click(screen.getByRole('button', { name: '查看原任务' }))
+		expect(screen.getByText('原任务')).toBeTruthy()
+		expect(screen.queryByTestId('composer-progress')).toBeNull()
+	})
+	it.each(['cancelled', 'done'] as const)('returns directly to import after a %s job, then opens a new task', (status) => {
+		render(<Fixture status={status} />)
+		expect(screen.getByText('原任务')).toBeTruthy()
+		expect(screen.getByTestId('document-chat')).toBeTruthy()
+		fireEvent.click(screen.getByRole('button', { name: /^新建$/ }))
+		expect(screen.getByRole('button', { name: '导入音频' })).toBeTruthy()
+		expect(screen.queryByTestId('session-view')).toBeNull()
+		expect(screen.queryByTestId('document-chat')).toBeNull()
+		fireEvent.click(screen.getByRole('button', { name: '导入音频' }))
+		expect(screen.getByText('新任务')).toBeTruthy()
+		expect(screen.getByTestId('document-chat')).toBeTruthy()
 		expect(screen.queryByRole('button', { name: '导入音频' })).toBeNull()
 	})
 

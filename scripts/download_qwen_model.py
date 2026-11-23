@@ -186,7 +186,7 @@ def download_file(opener, output: Path, entry: dict, attempts: int, connections:
                 if download_ranges(opener, url, partial, entry["size"], connections):
                     offset = entry["size"]
             if offset != entry["size"]:
-                headers = {"User-Agent": "vibe-qwen-model/1"}
+                headers = {"User-Agent": "sonatario-qwen-model/1"}
                 if offset:
                     headers["Range"] = f"bytes={offset}-"
                 request = urllib.request.Request(url, headers=headers)

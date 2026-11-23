@@ -38,7 +38,7 @@ fn get_binary_name() -> &'static str {
 
 #[tauri::command]
 pub async fn get_latest_ytdlp_version() -> Result<String> {
-    let client = reqwest::Client::builder().user_agent("vibe-app").build()?;
+    let client = reqwest::Client::builder().user_agent("sonatario").build()?;
     let resp = client
         .get("https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest")
         .send()

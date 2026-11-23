@@ -18,7 +18,7 @@ use super::ui::set_progress_bar;
 const GGML_MAGIC: &[u8; 4] = b"lmgg";
 const GGUF_MAGIC: &[u8; 4] = b"GGUF";
 
-/// The smallest model Vibe downloads is the Silero VAD at ~865 KiB. Anything below this is a
+/// The smallest model Sonatario downloads is the Silero VAD at ~865 KiB. Anything below this is a
 /// truncated stream or an HTML error page saved under a model name, never a model.
 const MIN_MODEL_SIZE: u64 = 256 * 1024;
 

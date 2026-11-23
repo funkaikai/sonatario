@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sonatario 独立转录"
+  short_description: "独立转录本地音视频与视频链接，使用百炼识别并可整理成阅读稿"
+  default_prompt: "使用 $sonatario-transcribe 将我提供的音视频或视频链接转成文字，保留原始转录，并按要求轻度整理为阅读稿。"

@@ -32,6 +32,8 @@ export interface Capabilities {
 	translation: boolean
 	/** The desktop's real audio cap in bytes. 0 or absent means "no known limit". */
 	maxAudioBytes?: number
+	/** True only when the desktop can accept live PCM through Bailian. */
+	realtime?: boolean
 }
 
 export interface HandoffError {
@@ -52,6 +54,7 @@ export type HandoffEvent =
 	| { type: 'status'; phase: string }
 	| { type: 'progress'; progress: number }
 	| { type: 'segment'; start: number; stop: number; text: string; speaker: number | null }
+	| { type: 'realtime'; segments: { start: number; stop: number; text: string; speaker?: number | null }[]; partial: string }
 	| { type: 'done'; text: string; processingTimeSec?: number; savedPath?: string }
 	| { type: 'error'; code: string; message: string }
 
@@ -59,6 +62,7 @@ interface HandoffClient {
 	endpoint_id(): string
 	pair(endpointId: string, token: string, deviceToken: string, deviceName: string): Promise<unknown>
 	fetch_capabilities(endpointId: string, token: string): Promise<unknown>
+	start_realtime(endpointId: string, token: string, lang: string | null | undefined, audio: ReadableStream<Uint8Array>): ReadableStream<unknown>
 	send_recording(
 		endpointId: string,
 		token: string,

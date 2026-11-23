@@ -8,7 +8,7 @@
 		"dev": "vite",
 		"test": "vitest run",
 		"i18n:generate": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --emit-ts-declarations --strategy localStorage preferredLanguage baseLocale",
-		"build": "pnpm i18n:generate && tsc && vite build && cp dist/index.html dist/404.html",
+		"build": "pnpm i18n:generate && tsc && vite build",
 		"preview": "vite preview"
 	},
 	"devDependencies": {

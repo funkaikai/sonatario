@@ -1,14 +1,11 @@
 import { useState } from 'react'
 import { Check, Download, FolderOpen, Pencil, X } from 'lucide-react'
 import { m } from '~/paraglide/messages.js'
-import { ReactComponent as FolderIcon } from '~/icons/folder.svg'
-import { ReactComponent as LinkIcon } from '~/icons/link.svg'
-import { ReactComponent as WrenchIcon } from '~/icons/wrench.svg'
 import NumberField from '~/components/number-field'
 import { Input } from '~/components/ui/input'
 import { Switch } from '~/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
-import { ActionRow, IconAction, SettingsGroup, SettingsRow, rowControlClass, type SettingsViewModel } from './shared'
+import { IconAction, SettingsGroup, SettingsRow, rowControlClass, type SettingsViewModel } from './shared'
 import { getFriendlyModelName } from '~/lib/model'
 import { ModelGlyph } from '~/components/brand-glyph'
 import { isQwenModelPath } from '~/lib/qwen'
@@ -170,34 +167,6 @@ export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 						))}
 				</SettingsGroup>
 			)}
-
-			<SettingsGroup title={m.settingsModelFiles()}>
-				<SettingsRow label={m.downloadModel()}>
-					<Input
-						type="text"
-						disabled={qwenBusy || modelLocked}
-						value={vm.downloadURL}
-						onChange={(event) => vm.setDownloadURL(event.target.value)}
-						placeholder={m.pasteModelLink()}
-						onKeyDown={(event) => (event.key === 'Enter' ? vm.downloadModel() : null)}
-						className={`w-56 ${rowControlClass}`}
-					/>
-					<IconAction
-						label={m.downloadModel()}
-						icon={<Download className="h-4 w-4" />}
-						onClick={vm.downloadModel}
-						disabled={!vm.downloadURL || qwenBusy}
-					/>
-				</SettingsRow>
-				<ActionRow label={m.downloadModelsLink()} icon={<LinkIcon className="h-4 w-4" />} onClick={vm.openModelsUrl} />
-				<ActionRow label={m.modelsFolder()} icon={<FolderIcon className="h-4 w-4" />} onClick={vm.openModelPath} />
-				<ActionRow
-					label={m.changeModelsFolder()}
-					icon={<WrenchIcon className="h-4 w-4" />}
-					onClick={vm.changeModelsFolder}
-					disabled={qwenBusy || modelLocked}
-				/>
-			</SettingsGroup>
 		</div>
 	)
 }

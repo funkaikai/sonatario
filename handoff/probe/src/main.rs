@@ -1,4 +1,4 @@
-//! Fake phone for the Vibe handoff protocol.
+//! Fake phone for the Sonatario handoff protocol.
 //!
 //! Speaks the exact wire protocol the PWA speaks, but natively, so the desktop
 //! receiver can be tested end to end without a browser or a wasm build in the loop.
@@ -15,7 +15,7 @@ use std::path::PathBuf;
 const ALPN: &[u8] = b"vibe/handoff/0";
 
 #[derive(Parser)]
-#[command(about = "Fake phone for the Vibe handoff protocol")]
+#[command(about = "Fake phone for the Sonatario handoff protocol")]
 struct Cli {
     /// Pairing as `<endpoint_id>:<token>`.
     #[arg(long, conflicts_with = "url")]

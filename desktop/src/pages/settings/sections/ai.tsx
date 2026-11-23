@@ -1,53 +1,16 @@
-import { openUrl } from '@tauri-apps/plugin-opener'
-import { Check, ChevronRight, Copy, ExternalLink } from 'lucide-react'
-import { siClaude, siOllama } from 'simple-icons'
-import { OPENAI_PATH } from '~/components/brand-glyph'
+import { ChevronRight } from 'lucide-react'
 import { m } from '~/paraglide/messages.js'
-import { ReactComponent as LinkIcon } from '~/icons/link.svg'
-import * as config from '~/lib/config'
-import { defaultModel, type AiPlatform, type AiSettings } from '~/lib/ai'
-import { applyConnectionPreset, connectionPreset, DEEPSEEK_MODELS, updateConnectionBaseUrl } from '~/lib/ai/presets'
+import type { AiSettings } from '~/lib/ai'
 import NumberField from '~/components/number-field'
 import { Button } from '~/components/ui/button'
-import { Input } from '~/components/ui/input'
-import { Spinner } from '~/components/ui/spinner'
 import { Switch } from '~/components/ui/switch'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
-import { ActionRow, IconAction, SettingsGroup, SettingsNote, SettingsRow, rowControlClass, type SettingsViewModel } from './shared'
+import { AgentConnections } from './agent-connections'
+import { MediaPlanningSkillSettings } from './media-planning-skill'
+import { ActionRow, SettingsGroup, SettingsRow, type SettingsViewModel } from './shared'
 
 export type AiTaskId = keyof AiSettings['tasks']
 
-const inlineLinkClass = 'h-6 w-6 rounded-md [&_svg]:size-3.5'
-
-function LabelWithLink({ label, tooltip, onClick }: { label: string; tooltip: string; onClick: () => void }) {
-	return (
-		<span className="inline-flex items-center gap-1">
-			{label}
-			<IconAction label={tooltip} icon={<ExternalLink />} onClick={onClick} className={inlineLinkClass} />
-		</span>
-	)
-}
-
-/** Brand marks for the providers, so the picker reads at a glance. */
-const platformIcons: Record<AiPlatform, { path: string; title: string }> = {
-	claude: { path: siClaude.path, title: siClaude.title },
-	ollama: { path: siOllama.path, title: siOllama.title },
-	openai: { path: OPENAI_PATH, title: 'OpenAI' },
-}
-
-function PlatformOption({ platform }: { platform: AiPlatform }) {
-	const icon = platformIcons[platform]
-	return (
-		<span className="flex items-center gap-2">
-			<svg viewBox="0 0 24 24" role="img" aria-hidden className="h-4 w-4 shrink-0">
-				<path d={icon.path} fill="currentColor" />
-			</svg>
-			<span className="capitalize">{platform === 'openai' ? '自定义 OpenAI 兼容接口' : platform}</span>
-		</span>
-	)
-}
-
-/** The preset name for a task's row: "Meeting notes", or "Custom prompt" once edited. */
+/** Preset labels are shared with the prompt editor. */
 export function presetLabel(preset: string) {
 	const labels: Record<string, () => string> = {
 		summary: m.presetSummary,
@@ -62,34 +25,26 @@ export function presetLabel(preset: string) {
 	return labels[preset]?.() ?? m.presetCustom()
 }
 
-/**
- * AI in settings: the connection once, then one row per task. Each task has its own switch and
- * its own prompt page, so tuning summaries never changes what dictation does to a sentence.
- */
-export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenPrompt: (task: AiTaskId) => void }) {
+export function AiSection({ vm, onOpenPrompt }: {
+	vm: SettingsViewModel
+	onOpenPrompt: (task: AiTaskId) => void
+}) {
 	const { ai, setAi } = vm.preference
 	const { connection, tasks } = ai
-	const setConnection = (patch: Partial<AiSettings['connection']>) => setAi({ ...ai, connection: { ...connection, ...patch } })
 	const setTask = <T extends AiTaskId>(task: T, patch: Partial<AiSettings['tasks'][T]>) =>
 		setAi({ ...ai, tasks: { ...tasks, [task]: { ...tasks[task], ...patch } } })
-	const test = vm.aiTest
-	const isDeepSeek = connection.platform === 'openai' && connectionPreset(connection) === 'deepseek'
-	const selectProvider = (provider: string) => {
-		if (provider === 'deepseek') {
-			setConnection(applyConnectionPreset(connection, 'deepseek'))
-			return
-		}
-		const platform = provider as AiPlatform
-		if (platform === 'openai' && connectionPreset(connection) === 'deepseek') {
-			setConnection(applyConnectionPreset(connection, 'custom'))
-		} else {
-			setConnection({ platform, model: defaultModel(platform) })
-		}
-	}
 
 	return (
 		<div className="space-y-6">
-			<SettingsGroup title={m.aiTasks()}>
+			<AgentConnections connection={connection} onChange={(connection) => setAi({ ...ai, connection })} />
+			<MediaPlanningSkillSettings />
+
+			<SettingsGroup title="转录校对与阅读稿" description="配置默认 CLI Agent 后，新转录自动执行内置轻度校对；未配置时直接展示原始转录。">
+				<SettingsRow label="内置规则 · 轻度整理" description="修正明确错字、标点和断句，按语义分段，保留观点、例子、语气和顺序。原始转录可随时对照。" clampDescription={false} />
+				<SettingsRow label="随软件内置" description="不需要安装外部 Skill。校对只发送转录文本；CLI 可能使用远端服务。稍后配置 Agent 不会自动整理之前的文稿，可手动生成阅读稿。" clampDescription={false} />
+			</SettingsGroup>
+
+				<SettingsGroup title="AI 文本任务" description="配置后，默认 CLI Agent 供意图判断、链接解析、摘要和听写整理共用。任务开关与提示词独立保存。">
 				<SettingsRow label={m.aiSummaryTask()} description={presetLabel(tasks.summary.preset)}>
 					<Button variant="outline" size="sm" className="rounded-lg" onClick={() => onOpenPrompt('summary')}>
 						{m.aiEditPrompt()}
@@ -107,180 +62,21 @@ export function AiSection({ vm, onOpenPrompt }: { vm: SettingsViewModel; onOpenP
 					</Button>
 					<Switch checked={tasks.dictation.enabled} onCheckedChange={(enabled) => setTask('dictation', { enabled })} />
 				</SettingsRow>
-			</SettingsGroup>
-
-			<SettingsGroup title={m.connection()}>
-				<SettingsNote>
-					首页的所有链接都需经过在线文本模型解析。请选择 DeepSeek 或自定义 OpenAI 兼容接口；本地音视频直接使用首页选择的语音识别模型。
-					此连接也供已开启的摘要和听写任务使用，切换预设不会开启这些任务。API Key 保存在本机配置文件中。
-				</SettingsNote>
-				<SettingsRow label={m.llmPlatform()}>
-					<Select value={isDeepSeek ? 'deepseek' : connection.platform} onValueChange={selectProvider}>
-						<SelectTrigger className={`w-52 ${rowControlClass}`}>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="deepseek">DeepSeek</SelectItem>
-							{(['claude', 'ollama', 'openai'] as const).map((name) => (
-								<SelectItem key={name} value={name}>
-									<PlatformOption platform={name} />
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</SettingsRow>
-
-				{connection.platform === 'claude' && (
-					<>
-						<SettingsRow
-							label={<LabelWithLink label={m.llmApiKey()} tooltip={m.findHere()} onClick={() => openUrl(config.llmApiKeyUrl)} />}
-							description={m.infoLlmApiKey()}>
-							<Input
-								value={connection.claudeApiKey}
-								onChange={(e) => setConnection({ claudeApiKey: e.target.value })}
-								placeholder={m.pasteApiKey()}
-								type="password"
-								className={`w-64 ${rowControlClass}`}
-							/>
-						</SettingsRow>
-						<SettingsRow
-							label={
-								<LabelWithLink
-									label={m.llmModel()}
-									tooltip={m.findHere()}
-									onClick={() => openUrl('https://docs.anthropic.com/en/docs/about-claude/models')}
-								/>
-							}>
-							<Input
-								value={connection.model}
-								onChange={(e) => setConnection({ model: e.target.value })}
-								placeholder={defaultModel('claude')}
-								className={`w-64 ${rowControlClass}`}
-							/>
-						</SettingsRow>
-					</>
-				)}
-
-				{connection.platform === 'ollama' && (
-					<>
-						<SettingsRow label={m.ollamaBaseUrl()}>
-							<Input
-								value={connection.ollamaBaseUrl}
-								onChange={(e) => setConnection({ ollamaBaseUrl: e.target.value })}
-								className={`w-64 ${rowControlClass}`}
-							/>
-						</SettingsRow>
-						<SettingsRow
-							label={
-								<LabelWithLink
-									label={m.llmModel()}
-									tooltip={m.findHere()}
-									onClick={() => openUrl(`https://ollama.com/library/${connection.model}`)}
-								/>
-							}>
-							<Input
-								value={connection.model}
-								onChange={(e) => setConnection({ model: e.target.value })}
-								placeholder={defaultModel('ollama')}
-								className={`w-64 ${rowControlClass}`}
-							/>
-						</SettingsRow>
-					</>
-				)}
-
-				{connection.platform === 'openai' && (
-					<>
-						<SettingsRow label={m.baseUrl()} description="更换接口地址会清空 API Key，请为新服务重新填写。">
-							<Input
-								value={connection.openaiBaseUrl}
-								onChange={(e) => setConnection(updateConnectionBaseUrl(connection, e.target.value))}
-								placeholder="https://api.openai.com/v1"
-								className={`w-64 ${rowControlClass}`}
-							/>
-						</SettingsRow>
-						<SettingsRow label={m.apiKey()}>
-							<Input
-								value={connection.openaiApiKey}
-								onChange={(e) => setConnection({ openaiApiKey: e.target.value })}
-								placeholder="填写在线文本模型 API Key"
-								type="password"
-								className={`w-64 ${rowControlClass}`}
-							/>
-						</SettingsRow>
-						<SettingsRow label={m.llmModel()} description={isDeepSeek ? '选择候选模型，或直接输入服务端支持的模型名称。' : undefined}>
-							<Input
-								list={isDeepSeek ? 'deepseek-model-candidates' : undefined}
-								value={connection.model}
-								onChange={(e) => setConnection({ model: e.target.value })}
-								placeholder={isDeepSeek ? DEEPSEEK_MODELS[0] : defaultModel('openai')}
-								className={`w-64 ${rowControlClass}`}
-							/>
-							{isDeepSeek && (
-								<datalist id="deepseek-model-candidates">
-									{DEEPSEEK_MODELS.map((model) => (
-										<option key={model} value={model} />
-									))}
-								</datalist>
-							)}
-						</SettingsRow>
-					</>
-				)}
-
-				<SettingsRow label={m.contextSize()} description={m.infoContextSize()}>
+				<SettingsRow label="文本分块预算" description="应用按此预算拆分长文本；它不代表 CLI 或模型的实际上下文大小。" clampDescription={false}>
 					<NumberField
-						aria-label={m.contextSize()}
+						aria-label="文本分块预算"
 						value={connection.contextTokens}
 						min={4096}
 						max={1_048_576}
 						step={4096}
-						onChange={(contextTokens) => setConnection({ contextTokens })}
+						onChange={(contextTokens) => setAi({ ...ai, connection: { ...connection, contextTokens } })}
 					/>
 				</SettingsRow>
-				<SettingsNote>
-					<span className="italic">{m.contextSizeRuleOfThumb()}</span>
-				</SettingsNote>
-
-				<SettingsRow
-					label={m.aiTestConnection()}
-					description={
-						test?.status === 'ok' ? (
-							<span className="text-success">{m.aiTestOk({ ms: String(test.ms) })}</span>
-						) : test?.status === 'error' ? (
-							<span className="text-destructive">{m.checkError()}</span>
-						) : (
-							m.aiTestInfo()
-						)
-					}>
-					<Button variant="outline" size="sm" className="rounded-lg" onClick={() => void vm.testAi()} disabled={test?.status === 'testing'}>
-						{test?.status === 'testing' ? <Spinner className="h-3.5 w-3.5" /> : null}
-						{m.runLlmCheck()}
-					</Button>
-				</SettingsRow>
-				{test?.status === 'error' && (
-					<div className="relative px-4 py-3">
-						<button
-							type="button"
-							className="absolute end-5 top-4 cursor-pointer p-1 text-muted-foreground hover:text-foreground"
-							onClick={vm.copyAiError}
-							aria-label={m.copy()}>
-							{vm.aiErrorCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-						</button>
-						<pre className="max-h-40 overflow-y-auto pe-8 text-xs break-all whitespace-pre-wrap text-destructive">{test.error}</pre>
-					</div>
-				)}
 			</SettingsGroup>
-
-			{connection.platform === 'claude' && (
-				<SettingsGroup title={m.settingsUsageAndBilling()}>
-					<ActionRow label={m.setMonthlySpendLimit()} icon={<LinkIcon className="h-4 w-4" />} onClick={() => openUrl(config.llmLimitsUrl)} />
-					<ActionRow label={m.llmCurrentCost()} icon={<LinkIcon className="h-4 w-4" />} onClick={() => openUrl(config.llmCostUrl)} />
-				</SettingsGroup>
-			)}
 		</div>
 	)
 }
 
-/** A row for another section that points into the AI page: state on the right, arrow to go. */
 export function AiTaskLink({ label, enabled, onClick }: { label: string; enabled: boolean; onClick: () => void }) {
 	return (
 		<ActionRow

@@ -1,4 +1,5 @@
 import { useContext } from 'react'
+import { Terminal } from 'lucide-react'
 import { m } from '~/paraglide/messages.js'
 import { UpdaterContext, devToolsEnabled } from '~/providers/updater'
 import { Switch } from '~/components/ui/switch'
@@ -10,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~
 import type { CpuVariant } from '~/providers/preference'
 import { ActionRow, SettingsGroup, SettingsRow, rowControlClass, type SettingsViewModel } from './shared'
 
-export function AdvancedSection({ vm }: { vm: SettingsViewModel }) {
+export function AdvancedSection({ vm, onOpenApi }: { vm: SettingsViewModel; onOpenApi: () => void }) {
 	const { fakeUpdate, setFakeUpdate } = useContext(UpdaterContext)
 	const cpuVariants: Array<{ value: CpuVariant; label: string }> = [
 		{ value: 'auto', label: m.cpuVariantAuto() },
@@ -20,6 +21,9 @@ export function AdvancedSection({ vm }: { vm: SettingsViewModel }) {
 
 	return (
 		<div className="space-y-6">
+			<SettingsGroup>
+				<ActionRow label="开发者接口" description="供脚本和 Agent 调用的本地 HTTP API。" icon={<Terminal className="h-4 w-4" />} onClick={onOpenApi} activateOnClick />
+			</SettingsGroup>
 			{/* Dev builds only: flips the update affordances on without waiting for a real release. */}
 			{devToolsEnabled && (
 				<SettingsGroup title={m.developer()}>

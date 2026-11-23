@@ -15,7 +15,7 @@ export default defineConfig({
 		react(),
 		tailwindcss(),
 	],
-	base: '/vibe/',
+	base: process.env.VITE_BASE_PATH || '/',
 	resolve: {
 		alias: {
 			'~': path.resolve(__dirname, './src'),

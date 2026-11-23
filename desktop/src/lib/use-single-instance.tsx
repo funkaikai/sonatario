@@ -21,13 +21,13 @@ export function useSingleInstance({ setFiles }: UseSingleInstanceProps) {
 			const argv = event.payload
 			const action = argv?.[1]
 
-			// vibe-qwen://download/?url=example.com
+			// Accept the current product scheme and existing shared model links.
 			// already handled in deep links in macos
-			if (action && action.startsWith('vibe-qwen://download/?') && platform != 'macos') {
-				const params = new URLSearchParams(action.replace('vibe-qwen://download/?', ''))
+			if (action && /^(?:sonatario|vibe-qwen|vibe):\/\/download\/\?/.test(action) && platform != 'macos') {
+				const params = new URLSearchParams(action.replace(/^(?:sonatario|vibe-qwen|vibe):\/\/download\/\?/, ''))
 				const url = params.get('url')
 				if (url) {
-					const downloadURL = url.replace('vibe-qwen://download/?url=', '')
+					const downloadURL = url
 					const hostname = new URL(url).hostname
 					const confirm = await ask(`${m.askForDownloadModel()} ${hostname}?`, { title: m.downloadModel(), kind: 'info' })
 					if (confirm) {

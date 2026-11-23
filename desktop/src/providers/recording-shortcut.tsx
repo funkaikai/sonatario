@@ -11,6 +11,8 @@ import type { MeetingRecordingOptions } from '~/lib/meeting-prompt'
 import { ensureSystemAudioPermission } from '~/lib/permissions'
 import { m } from '~/paraglide/messages.js'
 import { useHotkeyProvider } from './hotkey'
+import { usePreferenceProvider } from './preference'
+import { useRealtimeAsr } from '~/pages/main/hooks/use-realtime-asr'
 
 interface RecordingShortcutContextValue {
 	recordingShortcutEnabled: boolean
@@ -22,6 +24,7 @@ interface RecordingShortcutContextValue {
 	/** Keep the global toggle synchronized with recordings started from the regular UI. */
 	setNormalRecordingActive: (active: boolean) => void
 	isShortcutRecording: boolean
+	realtime: ReturnType<typeof useRealtimeAsr>
 }
 
 const RecordingShortcutContext = createContext<RecordingShortcutContextValue | null>(null)
@@ -38,6 +41,12 @@ function errorDescription(error: unknown) {
 
 export function RecordingShortcutProvider({ children }: { children: ReactNode }) {
 	const dictation = useHotkeyProvider()
+	const preference = usePreferenceProvider()
+	const realtime = useRealtimeAsr()
+	const realtimeRef = useRef(realtime)
+	const preferenceRef = useRef(preference)
+	realtimeRef.current = realtime
+	preferenceRef.current = preference
 	const dictationRecordingRef = useRef(dictation.isHotkeyRecording)
 	const [recordingShortcutEnabled, setRecordingShortcutEnabled] = usePersisted(CONFIG_KEYS.recordingShortcutEnabled, false)
 	const [recordingShortcut, setRecordingShortcut] = usePersisted(CONFIG_KEYS.recordingShortcut, getDefaultRecordingShortcut())
@@ -57,6 +66,7 @@ export function RecordingShortcutProvider({ children }: { children: ReactNode })
 
 	const startRecording = useCallback(async (options: MeetingRecordingOptions = { microphone: true, systemAudio: false }) => {
 		if (normalRecordingActiveRef.current || startingRef.current || stoppingRef.current) return false
+		if (realtimeRef.current.starting || realtimeRef.current.finalizing) return false
 		if (dictationRecordingRef.current) {
 			toast.error(m.recordingAlreadyInProgress())
 			return false
@@ -73,7 +83,17 @@ export function RecordingShortcutProvider({ children }: { children: ReactNode })
 				(device): device is AudioDevice => device != null,
 			)
 			if (selectedDevices.length === 0) throw new Error(m.noDefaultMicrophone())
-			await invoke('start_record', { devices: selectedDevices, recordingName: null })
+			const realtimeEnabled = preferenceRef.current.realtimeTranscriptionEnabled
+			if (!realtimeEnabled) realtimeRef.current.reset()
+			const realtimeSessionId = realtimeEnabled
+				? await realtimeRef.current.start(preferenceRef.current.modelOptions.lang) : null
+			if (realtimeEnabled && !realtimeSessionId) return false
+			try {
+				await invoke('start_record', { devices: selectedDevices, recordingName: null, realtimeSessionId })
+			} catch (error) {
+				if (realtimeSessionId) await realtimeRef.current.abort()
+				throw error
+			}
 			recordingRef.current = true
 			normalRecordingActiveRef.current = true
 			setIsShortcutRecording(true)
@@ -110,15 +130,16 @@ export function RecordingShortcutProvider({ children }: { children: ReactNode })
 	}, [startRecording])
 
 	useEffect(() => {
-		function resetRecording() {
-			normalRecordingActiveRef.current = false
+		function resetRecording(clearNormal: boolean) {
+			// The session provider keeps this guard until the finished audio and text are saved.
+			if (clearNormal) normalRecordingActiveRef.current = false
 			stoppingRef.current = false
 			if (!recordingRef.current) return
 			recordingRef.current = false
 			setIsShortcutRecording(false)
 		}
-		const unlistenFinish = listen('record_finish', resetRecording)
-		const unlistenError = listen('record_error', resetRecording)
+		const unlistenFinish = listen('record_finish', () => resetRecording(false))
+		const unlistenError = listen('record_error', () => resetRecording(true))
 		return () => {
 			unlistenFinish.then((dispose) => dispose())
 			unlistenError.then((dispose) => dispose())
@@ -203,6 +224,7 @@ export function RecordingShortcutProvider({ children }: { children: ReactNode })
 				setRecordingShortcutCapturing,
 				setNormalRecordingActive,
 				isShortcutRecording,
+				realtime,
 			}}>
 			{children}
 		</RecordingShortcutContext.Provider>

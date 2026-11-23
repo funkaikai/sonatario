@@ -36,7 +36,7 @@ describe('composeSkill', () => {
 
 	it('still names both transcript layouts when the folder cannot be resolved', () => {
 		const skill = composeSkill({ ...context, transcriptsFolder: null, configPath: null, serverBinary: null, vibeBinary: null })
-		expect(skill).toContain('$HOME/Documents/Vibe')
+		expect(skill).toContain('$HOME/Documents/Sonatario')
 		expect(skill).toContain('Settings → API & Agents → Config file')
 		expect(skill).toContain('bundles the `server` engine')
 	})
@@ -44,6 +44,6 @@ describe('composeSkill', () => {
 
 describe('withFrontmatter', () => {
 	it('opens with the frontmatter the agent runtimes index by', () => {
-		expect(withFrontmatter(composeSkill(context)).split('\n').slice(0, 4)).toEqual(['---', 'name: vibe', expect.stringContaining('description:'), '---'])
+		expect(withFrontmatter(composeSkill(context)).split('\n').slice(0, 4)).toEqual(['---', 'name: sonatario', expect.stringContaining('description:'), '---'])
 	})
 })

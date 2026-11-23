@@ -24,6 +24,7 @@ export interface TranscriptExportDialogProps {
 	content: TranscriptExportContent
 	onContentChange: (content: TranscriptExportContent) => void
 	hasSummary: boolean
+	hasReading?: boolean
 	showTimestamps: boolean
 	onShowTimestampsChange: (show: boolean) => void
 	showSpeakers: boolean
@@ -169,7 +170,7 @@ function Segmented<T extends string>({
 	className?: string
 }) {
 	return (
-		<div className={cn('grid grid-cols-2 rounded-full bg-muted/50 p-1', className)} role="radiogroup" aria-label={ariaLabel}>
+		<div className={cn('grid rounded-full bg-muted/50 p-1', className)} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }} role="radiogroup" aria-label={ariaLabel}>
 			{options.map((option) => (
 				<button
 					key={option.value}
@@ -195,7 +196,7 @@ function htmlPreviewRows(html: string) {
 	if (!main) return []
 	const rows: string[] = []
 	for (const child of main.children) {
-		if (child.matches('section.transcript, section.summary')) {
+		if (child.matches('section.transcript, section.summary, section.reading')) {
 			for (const nested of child.children) rows.push(nested.outerHTML)
 		} else {
 			rows.push(child.outerHTML)
@@ -227,6 +228,7 @@ export default function TranscriptExportDialog({
 	content,
 	onContentChange,
 	hasSummary,
+	hasReading = false,
 	showTimestamps,
 	onShowTimestampsChange,
 	showSpeakers,
@@ -241,10 +243,12 @@ export default function TranscriptExportDialog({
 	onSave,
 }: TranscriptExportDialogProps) {
 	const timestampsRequired = format === 'srt' || format === 'vtt'
+	const reading = content === 'reading'
 	const selectedFormat = formats.find((option) => option.value === format)
 	const contentOptions: Array<{ value: TranscriptExportContent; label: string; disabled: boolean }> = [
 		{ value: 'transcript', label: m.exportTranscript(), disabled: false },
 		{ value: 'summary', label: m.exportSummary(), disabled: !hasSummary },
+		{ value: 'reading', label: '阅读稿', disabled: !hasReading },
 	]
 
 	return (
@@ -271,9 +275,10 @@ export default function TranscriptExportDialog({
 											type="button"
 											role="radio"
 											aria-checked={selected}
+											disabled={reading && (option.value === 'srt' || option.value === 'vtt')}
 											onClick={() => onFormatChange(option.value)}
 											className={cn(
-												'flex items-center gap-2 rounded-lg border px-2 py-1.5 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/80',
+												'flex items-center gap-2 rounded-lg border px-2 py-1.5 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/80 disabled:cursor-not-allowed disabled:opacity-40',
 												selected
 													? 'border-primary/60 bg-primary/10 text-foreground'
 													: 'border-transparent bg-muted/35 text-muted-foreground hover:bg-muted/60 hover:text-foreground',
@@ -299,10 +304,13 @@ export default function TranscriptExportDialog({
 							<div className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/60 bg-background/30">
 								<OptionRow label={m.exportContent()}>
 									<Segmented
-										className="w-52"
+										className="w-64"
 										ariaLabel={m.exportContent()}
 										value={content}
-										onChange={onContentChange}
+										onChange={(value) => {
+											if (value === 'reading' && timestampsRequired) onFormatChange('normal')
+											onContentChange(value)
+										}}
 										options={contentOptions}
 									/>
 								</OptionRow>
@@ -334,16 +342,17 @@ export default function TranscriptExportDialog({
 								<OptionRow label={m.showTimestamps()}>
 									<Switch
 										aria-label={m.showTimestamps()}
-										checked={timestampsRequired || showTimestamps}
-										disabled={timestampsRequired}
+										checked={!reading && (timestampsRequired || showTimestamps)}
+										disabled={reading || timestampsRequired}
 										onCheckedChange={onShowTimestampsChange}
 									/>
 								</OptionRow>
 
 								<OptionRow label={m.showSpeakers()}>
-									<Switch aria-label={m.showSpeakers()} checked={showSpeakers} onCheckedChange={onShowSpeakersChange} />
+									<Switch aria-label={m.showSpeakers()} checked={!reading && showSpeakers} disabled={reading} onCheckedChange={onShowSpeakersChange} />
 								</OptionRow>
 							</div>
+							{reading && <p className="px-1 text-xs text-muted-foreground">阅读稿按段落导出，不含时间轴。SRT/VTT 请切换到原始转录。</p>}
 						</section>
 					</div>
 

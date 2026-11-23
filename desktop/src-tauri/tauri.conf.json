@@ -1,6 +1,7 @@
 {
 	"$schema": "./gen/schemas/desktop-schema.json",
-	"productName": "Vibe Qwen",
+	"productName": "Sonatario",
+	"mainBinaryName": "Sonatario",
 	"version": "3.2.2",
 	"identifier": "com.funkaikai.vibe-qwen",
 	"app": {
@@ -29,6 +30,7 @@
 		"active": true,
 		"targets": ["nsis", "deb", "rpm", "dmg", "app"],
 		"createUpdaterArtifacts": false,
+		"resources": { "../../docs/COURSE2MD_NOTICE.md": "licenses/course2md-MIT.md" },
 		"icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
 		"externalBin": ["binaries/vibe-server"]
 	},
@@ -40,7 +42,7 @@
 		"deep-link": {
 			"mobile": [],
 			"desktop": {
-				"schemes": ["vibe-qwen"]
+				"schemes": ["sonatario", "vibe-qwen"]
 			}
 		}
 	}

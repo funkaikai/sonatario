@@ -6,6 +6,7 @@ import { Button } from '~/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
 import { Switch } from '~/components/ui/switch'
 import { openSettingsSection } from '~/lib/app'
+import { usesCloud } from '~/lib/transcription-source'
 import { useModelGates } from '~/providers/model-gates'
 import { useSession } from '../session'
 
@@ -33,6 +34,8 @@ export default function QuietRow() {
 		setOpen(false)
 		openSettingsSection(section)
 	}
+
+	if (usesCloud(preference)) return <p className="text-xs text-muted-foreground">语种由所选云端模型识别，本地语音选项仅用于本地转录。</p>
 
 	return (
 		<div className="flex flex-wrap items-center gap-2">

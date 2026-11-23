@@ -27,7 +27,11 @@ pub(super) struct HandoffHandler {
 
 impl ProtocolHandler for HandoffHandler {
     async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-        let (mut send, mut recv) = connection.accept_bi().await?;
+        let Ok(streams) = tokio::time::timeout(std::time::Duration::from_secs(30), connection.accept_bi()).await else {
+            connection.close(0u32.into(), b"request timeout");
+            return Ok(());
+        };
+        let (mut send, mut recv) = streams?;
 
         // Every failure path still owes the phone a terminal `error` line; only a
         // broken stream (which we cannot report on anyway) escapes as an error.
@@ -40,19 +44,25 @@ impl ProtocolHandler for HandoffHandler {
                 message: failure.message,
             }
             .to_line();
-            let _ = send.write_all(line.as_bytes()).await;
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(8), send.write_all(line.as_bytes())).await;
             // Stop the upload too: a revoked phone may still be writing audio
             // and cannot read our terminal reply until that write finishes.
             let _ = recv.stop(0u32.into());
         }
 
         let _ = send.finish();
-        connection.closed().await;
+        if tokio::time::timeout(std::time::Duration::from_secs(8), connection.closed())
+            .await
+            .is_err()
+        {
+            connection.close(0u32.into(), b"transfer finished");
+        }
         Ok(())
     }
 }
 
 /// A failure that must be reported to the phone as a terminal `error` line.
+#[derive(Debug)]
 pub(super) struct TransferError {
     pub(super) code: String,
     pub(super) message: String,
@@ -153,7 +163,7 @@ impl HandoffHandler {
         if devices::authorize(&self.app_handle, &header.token)?.is_none() {
             return Err(TransferError::new(
                 "unauthorized",
-                "Phone access was revoked or pairing is required. Scan a new code in Vibe.",
+                "Phone access was revoked or pairing is required. Scan a new code in Sonatario.",
             ));
         }
         let token = header.token.clone();
@@ -177,6 +187,7 @@ impl HandoffHandler {
         // the audio-reading loop and block on bytes that will never arrive.
         match header.op.as_deref() {
             None | Some(protocol::OP_TRANSCRIBE) => self.handle_transcribe(send, recv, header).await,
+            Some(protocol::OP_REALTIME) => self.handle_realtime(send, recv, header).await,
             Some(protocol::OP_CAPABILITIES) => {
                 let event = self.capabilities().await;
                 // Counts PWA page loads rather than people — see the note on
@@ -212,6 +223,9 @@ impl HandoffHandler {
     }
 
     async fn read_capabilities(&self) -> Result<HandoffEvent> {
+        if crate::cloud_asr::live::realtime_available(&self.app_handle) {
+            return Ok(super::realtime::capabilities());
+        }
         let server_state = self.app_handle.state::<tokio::sync::Mutex<crate::setup::ServerState>>();
         let endpoint = {
             let state = server_state.lock().await;
@@ -245,6 +259,7 @@ impl HandoffHandler {
             language_detection: metadata.capabilities.language_detection,
             translation: metadata.capabilities.translation,
             max_audio_bytes: MAX_AUDIO_BYTES,
+            realtime: false,
         })
     }
 }
@@ -260,12 +275,19 @@ async fn wait_for_revocation(changes: &mut tokio::sync::watch::Receiver<()>, aut
 }
 
 pub(super) async fn write_event(send: &mut iroh::endpoint::SendStream, event: &HandoffEvent) -> Result<(), TransferError> {
-    send.write_all(event.to_line().as_bytes())
+    tokio::time::timeout(std::time::Duration::from_secs(8), send.write_all(event.to_line().as_bytes()))
         .await
+        .map_err(|_| TransferError::new("transport_timeout", "Phone is not receiving transcription results."))?
         .map_err(|error| TransferError::new("internal_error", format!("failed to write to phone: {error}")))
 }
 
 async fn read_header(recv: &mut iroh::endpoint::RecvStream) -> Result<HandoffHeader, TransferError> {
+    tokio::time::timeout(std::time::Duration::from_secs(30), read_header_bytes(recv))
+        .await
+        .map_err(|_| TransferError::new("transport_timeout", "Timed out waiting for phone request."))?
+}
+
+async fn read_header_bytes(recv: &mut iroh::endpoint::RecvStream) -> Result<HandoffHeader, TransferError> {
     let mut len_bytes = [0u8; 4];
     recv.read_exact(&mut len_bytes)
         .await
@@ -345,13 +367,13 @@ fn audio_extension(filename: Option<&str>) -> String {
         .to_lowercase()
 }
 
-/// Stage an incoming phone recording in Vibe's temp folder until the frontend
+/// Stage an incoming phone recording in Sonatario's temp folder until the frontend
 /// moves it into its project. This keeps a completed transfer available while
 /// avoiding a second permanent copy outside the project.
 ///
 /// The name is timestamped so recordings sort chronologically, and a numeric
 /// suffix is added rather than overwriting an existing file.
-fn reserve_recording_file(filename: Option<&str>) -> Result<(PathBuf, std::fs::File)> {
+pub(super) fn reserve_recording_file(filename: Option<&str>) -> Result<(PathBuf, std::fs::File)> {
     let folder = crate::ffmpeg::get_vibe_temp_folder();
     let extension = audio_extension(filename);
     let stem = format!("phone-{}", chrono::Local::now().format("%Y-%m-%d-%H-%M-%S"));

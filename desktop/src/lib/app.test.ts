@@ -21,6 +21,10 @@ describe('issueTitleFrom', () => {
 		expect(issueTitleFrom('2026-08-22T11:05:32Z ERROR: failed to read server event line')).toBe('failed to read server event line')
 	})
 
+	it('strips an east eight timestamp without leaving the timezone in the title', () => {
+		expect(issueTitleFrom('2026-11-17T19:05:32.123456+08:00 ERROR: failed to read server event line')).toBe('failed to read server event line')
+	})
+
 	it('skips empty and useless lines', () => {
 		expect(issueTitleFrom('\n  \nInvalid JSON\nno model loaded')).toBe('no model loaded')
 	})

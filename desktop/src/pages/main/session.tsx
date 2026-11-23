@@ -2,17 +2,19 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { webviewWindow } from '@tauri-apps/api'
 import * as dialog from '@tauri-apps/plugin-dialog'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
 import * as config from '~/lib/config'
 import { pathToNamedPath } from '~/lib/fs'
 import { cleanupPartialDownloads, listInstalledModels, type InstalledModel } from '~/lib/model'
-import { autoProjectName } from '~/lib/project-name'
-import { notifyTranscriptsChanged, saveTranscript, TRANSCRIPT_VERSION, type TranscriptRecord } from '~/lib/transcripts-store'
+import { notifyTranscriptsChanged } from '~/lib/transcripts-store'
+import { saveRecordingProject, type RecordingFinished } from './hooks/recording-project'
+import { KEEP_AWAKE, stopKeepAwake } from '~/lib/keep-awake'
 import type { NamedPath, ProjectSource } from '~/lib/types'
 import { useConfirmExit } from '~/lib/use-confirm-exit'
+import { hasUnsavedNoteDrafts, subscribeNoteDrafts } from './components/note-editor-state'
 import { hotkeyRecordingActive } from '~/providers/hotkey'
 import { useRecordingShortcut } from '~/providers/recording-shortcut'
 import { ErrorModalContext } from '~/providers/error-modal'
@@ -22,6 +24,9 @@ import { useRecording } from '~/pages/home/hooks/use-recording'
 import { useDropTarget } from './hooks/use-drop-target'
 import { useMediaComposer, type MediaComposer } from './hooks/use-media-composer'
 import { useSummaries, type Summaries } from './hooks/use-summaries'
+import { useProofreading, type Proofreading } from './hooks/use-proofreading'
+import { useIllustratedNotes } from './hooks/use-illustrated-notes'
+import { useTranscriptChat, type TranscriptChat } from './hooks/use-transcript-chat'
 import { useTranscribeQueue, type TranscribeQueue } from './hooks/use-transcribe-queue'
 
 export type SessionMode = 'idle' | 'working' | 'done'
@@ -35,18 +40,27 @@ export interface Session {
 	queue: TranscribeQueue
 	composer: MediaComposer
 	busy: boolean
+	/** Input preparation and recording block a new draft; background transcriptions do not. */
+	inputBusy: boolean
 	/** AI summaries of finished transcripts (settings → Summarize). */
 	summaries: Summaries
+	proofreading: Proofreading
+	illustrations: ReturnType<typeof useIllustratedNotes>
+	chat: TranscriptChat
 	preference: Preference
 	dragging: boolean
 	panel: IdlePanel
 	setPanel: (panel: IdlePanel) => void
 	recording: Recording
+	savingRecording: boolean
+	realtime: ReturnType<typeof useRecordingShortcut>['realtime']
 	recordElapsed: number
 	link: AudioDownload
 	collectingFolder: boolean
 	browse: () => Promise<void>
 	startNew: () => void
+	/** Return to the current draft and failed inputs without clearing them or stopping jobs. */
+	resumeInput: () => void
 }
 
 const SessionContext = createContext<Session | null>(null)
@@ -60,15 +74,28 @@ export function useSession() {
 const mediaExtensions = [...config.audioExtensions, ...config.videoExtensions]
 
 export function SessionProvider({ children }: { children: ReactNode }) {
+	const hasUnsavedNotes = useSyncExternalStore(subscribeNoteDrafts, hasUnsavedNoteDrafts)
 	const navigate = useNavigate()
 	const preference = usePreferenceProvider()
 	const recordingShortcut = useRecordingShortcut()
 	const { setState: setErrorModal } = useContext(ErrorModalContext)
 	const queue = useTranscribeQueue()
 	const summaries = useSummaries(queue)
+	const proofreading = useProofreading(queue)
+	const illustrations = useIllustratedNotes(queue)
+	const chat = useTranscriptChat(queue)
 	const composer = useMediaComposer(preference, queue)
-	const busy = composer.preparing || queue.running
 	const [panel, setPanel] = useState<IdlePanel>('none')
+	const manualRecording = useRecording(() => setPanel('record'))
+	const [savingRecording, setSavingRecording] = useState(false)
+	const recording = useMemo(
+		() => ({ ...manualRecording, isRecording: manualRecording.isRecording || recordingShortcut.isShortcutRecording }),
+		[manualRecording, recordingShortcut.isShortcutRecording],
+	)
+	const inputBusy = composer.preparing || recordingShortcut.isShortcutRecording
+		|| recording.isRecording || savingRecording || recordingShortcut.realtime.starting || recordingShortcut.realtime.finalizing
+	const busy = inputBusy || queue.running
+	const [pendingLiveProofreading, setPendingLiveProofreading] = useState<string | null>(null)
 	const [collectingFolder, setCollectingFolder] = useState(false)
 	const [recordElapsed, setRecordElapsed] = useState(0)
 
@@ -80,14 +107,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		hydrate: queue.hydrate,
 		transcribeJob: queue.transcribeJob,
 		preference,
+		realtime: recordingShortcut.realtime,
 	})
 	useEffect(() => {
-		recordingCompletionRef.current = { hydrate: queue.hydrate, transcribeJob: queue.transcribeJob, preference }
-	}, [preference, queue.hydrate, queue.transcribeJob])
+		recordingCompletionRef.current = { hydrate: queue.hydrate, transcribeJob: queue.transcribeJob, preference, realtime: recordingShortcut.realtime }
+	}, [preference, queue.hydrate, queue.transcribeJob, recordingShortcut.realtime])
 
 	const enqueuePaths = useCallback(
 		async (paths: string[], source: ProjectSource) => {
-			if (busy) return
+			if (inputBusy) return
 			const files: NamedPath[] = []
 			for (const item of paths) {
 				// A picked or dropped path may be a folder — detect and expand to its media files.
@@ -111,11 +139,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				}
 			}
 			if (files.length) {
-				if (source === 'file') composer.addFiles(files)
+				if (source === 'file') {
+					composer.addFiles(files)
+					queue.openComposer()
+				}
 				else enqueueRef.current(files)
 			}
 		},
-		[preference.advancedTranscribeOptions.includeSubFolders, busy, composer.addFiles],
+		[preference.advancedTranscribeOptions.includeSubFolders, inputBusy, composer.addFiles, queue.openComposer],
 	)
 
 	const dragging = useDropTarget(
@@ -136,17 +167,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[enqueuePaths],
 	)
 
-	const manualRecording = useRecording(() => setPanel('record'))
-	const recording = useMemo(
-		() => ({ ...manualRecording, isRecording: manualRecording.isRecording || recordingShortcut.isShortcutRecording }),
-		[manualRecording, recordingShortcut.isShortcutRecording],
-	)
 	const link = useAudioDownload(transcribeDownloads)
 
 	useEffect(() => {
-		recordingShortcut.setNormalRecordingActive(recording.isRecording)
+		recordingShortcut.setNormalRecordingActive(recording.isRecording || savingRecording)
 		return () => recordingShortcut.setNormalRecordingActive(false)
-	}, [recording.isRecording, recordingShortcut.setNormalRecordingActive])
+	}, [recording.isRecording, savingRecording, recordingShortcut.setNormalRecordingActive])
 
 	useEffect(() => {
 		if (recordingShortcut.isShortcutRecording) setPanel('record')
@@ -166,44 +192,32 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// A recording becomes a durable project first. Transcription is an optional second step which
 	// updates that same project, so a failed/disabled transcription never costs the user the audio.
 	useEffect(() => {
-		const unlisten: Promise<UnlistenFn> = listen<{ path: string; name: string; warning?: string }>('record_finish', async ({ payload }) => {
+		const unlisten: Promise<UnlistenFn> = listen<RecordingFinished>('record_finish', async ({ payload }) => {
 			if (hotkeyRecordingActive) return
+			setSavingRecording(true)
 			recording.setIsRecording(false)
-			setPanel('none')
+			stopKeepAwake(KEEP_AWAKE.record)
 			if (payload.warning) toast.warning(m.recordingRecoveredWarning(), { description: payload.warning, position: 'bottom-center' })
 
-			const { preference: current, hydrate, transcribeJob } = recordingCompletionRef.current
-			const name = autoProjectName(payload.name, 'record')
-			const createdAt = new Date()
-			const saved = await saveTranscript({
-				name,
-				sourcePath: payload.path,
-				projectsPath: current.projectsPath,
-				moveSourceMedia: true,
-				segments: [],
-				language: current.modelOptions.lang,
-				modelPath: current.modelPath,
-				createdAt,
-			})
-			if (!saved) {
-				const message = `Failed to save recording project; the recording remains at ${payload.path}`
-				console.error(message)
-				toast.error(m.error(), { description: message, position: 'bottom-center' })
-				return
-			}
+			try {
+				const { preference: current, hydrate, transcribeJob, realtime } = recordingCompletionRef.current
+				const { saved, record, isRealtime, error, transcribeAfterRecording } = await saveRecordingProject(payload, current, realtime)
+				if (!saved) {
+					toast.error('录音项目保存失败', { description: `录音仍保留在 ${payload.path}`, position: 'bottom-center' })
+					return
+				}
 
-			const record: TranscriptRecord = {
-				version: TRANSCRIPT_VERSION,
-				name,
-				sourcePath: saved.mediaPath,
-				createdAt: createdAt.toISOString(),
-				language: current.modelOptions.lang,
-				modelPath: current.modelPath,
-				segments: [],
+				const jobId = hydrate(record, saved.recordPath, saved.mediaPath, 'record')
+				setPanel('none')
+				notifyTranscriptsChanged()
+				if (error) toast.warning('实时转录未完整完成', { description: error, position: 'bottom-center' })
+				if (isRealtime && !error && jobId && record.segments.length) setPendingLiveProofreading(jobId)
+				if (transcribeAfterRecording && jobId) transcribeJob(jobId)
+			} catch {
+				toast.error('录音项目保存失败', { description: `录音仍保留在 ${payload.path}`, position: 'bottom-center' })
+			} finally {
+				setSavingRecording(false)
 			}
-			const jobId = hydrate(record, saved.recordPath, saved.mediaPath, 'record')
-			notifyTranscriptsChanged()
-			if (current.autoTranscribeAfterRecording && jobId) transcribeJob(jobId)
 		})
 		return () => {
 			unlisten.then((fn) => fn())
@@ -211,10 +225,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [recording.setIsRecording])
 
 	useEffect(() => {
+		if (!pendingLiveProofreading) return
+		const job = queue.jobs.find((item) => item.id === pendingLiveProofreading)
+		if (!job) return
+		setPendingLiveProofreading(null)
+		void proofreading.generate(job)
+	}, [pendingLiveProofreading, queue.jobs, proofreading.generate])
+
+	useEffect(() => {
 		const unlisten: Promise<UnlistenFn> = listen<string | { message?: string }>('record_error', ({ payload }) => {
 			if (hotkeyRecordingActive) return
 			const message = typeof payload === 'string' ? payload : payload?.message || m.error()
 			recording.setIsRecording(false)
+			stopKeepAwake(KEEP_AWAKE.record)
+			void recordingCompletionRef.current.realtime.abort()
 			setPanel('none')
 			toast.error(m.error(), { description: message, position: 'bottom-center' })
 			setErrorModal?.({ log: message, open: true })
@@ -247,11 +271,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [enqueuePaths])
 
 	const startNew = useCallback(() => {
-		if (busy) return
+		if (inputBusy) return
 		composer.clear()
-		queue.reset()
+		queue.openComposer()
 		setPanel('none')
-	}, [queue, composer.clear, busy])
+	}, [queue, composer.clear, inputBusy])
+	const resumeInput = useCallback(() => {
+		queue.openComposer()
+		setPanel('none')
+	}, [queue.openComposer])
 
 	// Same guards the old home page ran on mount.
 	useEffect(() => {
@@ -285,6 +313,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		}
 
 		async function checkModelExists() {
+			if (preference.transcriptionService && preference.transcriptionService !== 'local') return
 			try {
 				const modelsFolder = await invoke<string>('get_models_folder')
 				// Partial downloads cannot be resumed, so a leftover `.part` is only wasted space.
@@ -323,8 +352,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// Results persist the moment they exist, so closing only warns when something would
 	// actually be lost: a run in flight, or finished results that never reached disk
 	// (saving disabled or failed).
-	const hasUnsavedResults = queue.jobs.some((job) => job.status === 'done' && !job.hydrated && !job.savedPath)
-	useConfirmExit(preference.closeToTray, busy || hasUnsavedResults)
+	const hasUnsavedResults = queue.jobs.some((job) => (job.status === 'done' || job.status === 'cancelled') && job.segments.length > 0 && !job.hydrated && !job.savedPath)
+	useConfirmExit(preference.closeToTray, hasUnsavedNotes || queue.jobs.some((job) => job.noteUnsaved) || recording.isRecording || busy || hasUnsavedResults || Object.values(illustrations.pending).some(Boolean) || Object.keys(proofreading.pending).length > 0 || Object.keys(summaries.pending).length > 0 || Object.keys(summaries.asking).length > 0 || Object.values(chat.runs).some((run) => run.pending))
 
 	const mode: SessionMode = queue.jobs.length === 0 ? 'idle' : queue.running || queue.jobs.some((job) => job.status === 'queued') ? 'working' : 'done'
 
@@ -334,19 +363,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			queue,
 			composer,
 			busy,
+			inputBusy,
 			summaries,
+			proofreading,
+			illustrations,
+			chat,
 			preference,
 			dragging,
 			panel,
 			setPanel,
 			recording,
+			savingRecording,
+			realtime: recordingShortcut.realtime,
 			recordElapsed,
 			link,
 			collectingFolder,
 			browse,
 			startNew,
+			resumeInput,
 		}),
-		[mode, queue, composer, busy, summaries, preference, dragging, panel, recording, recordElapsed, link, collectingFolder, browse, startNew],
+		[mode, queue, composer, busy, inputBusy, summaries, proofreading, illustrations, chat, preference, dragging, panel, recording, savingRecording, recordingShortcut.realtime, recordElapsed, link, collectingFolder, browse, startNew, resumeInput],
 	)
 
 	return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

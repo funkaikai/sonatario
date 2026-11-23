@@ -96,40 +96,41 @@ pub(crate) fn public_ip(ip: IpAddr) -> bool {
     }
 }
 
-async fn public_addresses(url: &Url) -> Result<Vec<SocketAddr>> {
-    let host = url.host_str().context("链接缺少域名")?;
-    let host = host.trim_matches(['[', ']']);
-    let addresses = tokio::time::timeout(
-        Duration::from_secs(10),
-        tokio::net::lookup_host((host, url.port_or_known_default().unwrap_or(443))),
-    )
-    .await
-    .map_err(|_| eyre::eyre!("域名解析超时"))?
-    .map_err(|_| eyre::eyre!("无法解析媒体域名，请检查网络"))?
-    .collect::<Vec<_>>();
-    if addresses.is_empty() || addresses.iter().any(|address| !public_ip(address.ip())) {
-        bail!("媒体域名指向本机、内网或不可用地址");
-    }
-    Ok(addresses)
-}
-
-async fn probe(url: &Url, addresses: &[SocketAddr]) -> Result<Response> {
-    let client = Client::builder()
+async fn probe(
+    url: &Url,
+    addresses: &[SocketAddr],
+    proxy: Option<&str>,
+) -> Result<(Response, Option<super::media_probe_tunnel::ProbeTunnel>)> {
+    let tunnel = match proxy {
+        Some(proxy) => Some(super::media_probe_tunnel::open(proxy, *addresses.first().context("媒体地址不可用")?, url).await?),
+        None => None,
+    };
+    let mut client = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .http1_only()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))
-        // Pin validated DNS answers, including each redirect. No proxy may resolve a different host.
-        .no_proxy()
-        .resolve_to_addrs(url.host_str().context("链接缺少域名")?, addresses)
+        // Never inherit system/environment proxies. Proxy tunnels pin the target IP separately.
+        .no_proxy();
+    let host = url.host_str().context("链接缺少域名")?;
+    client = if let Some(tunnel) = &tunnel {
+        client
+            .proxy(reqwest::Proxy::all(format!("http://{}", tunnel.address)).map_err(|_| eyre::eyre!("无法初始化媒体代理请求"))?)
+    } else {
+        client.resolve_to_addrs(host, addresses)
+    };
+    let client = client
         .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36")
         .build()
         .map_err(|_| eyre::eyre!("无法初始化媒体请求"))?;
-    client
+    let response = client
         .get(url.clone())
         .header(header::RANGE, "bytes=0-1023")
         .send()
         .await
-        .map_err(|_| eyre::eyre!("无法连接媒体地址，请检查网络或稍后重试"))
+        .map_err(|_| eyre::eyre!("无法连接媒体地址，请检查网络或代理配置后重试"))?;
+    Ok((response, tunnel))
 }
 
 fn media_content_type(value: &str) -> bool {
@@ -172,19 +173,37 @@ pub(crate) fn persistable_source(url: &Url) -> Option<String> {
     Some(source.to_string())
 }
 
-pub(crate) async fn prepare_media_source(input: &str) -> Result<MediaSource> {
+/// Douyin's mobile share route is not supported by its yt-dlp extractor.
+/// Keep the original share URL for provenance and download the same public video.
+fn canonical_platform_url(url: &Url) -> Option<Url> {
+    if !matches!(url.host_str(), Some("www.iesdouyin.com" | "iesdouyin.com"))
+        || url.port().is_some()
+    {
+        return None;
+    }
+    let path: Vec<_> = url.path().trim_matches('/').split('/').collect();
+    let ["share", "video", id] = path.as_slice() else { return None };
+    if !(1..=20).contains(&id.len()) || !id.bytes().all(|byte| byte.is_ascii_digit()) || id.bytes().all(|byte| byte == b'0') {
+        return None;
+    }
+    Url::parse(&format!("https://www.douyin.com/video/{id}")).ok()
+}
+
+pub(crate) async fn prepare_media_source(input: &str, proxy: Option<&str>) -> Result<MediaSource> {
     let original = parse_media_url(input)?;
     let source_url = persistable_source(&original);
     let mut url = original;
     for redirect_count in 0..=MAX_REDIRECTS {
-        let addresses = public_addresses(&url).await?;
+        // Normalize after every validated redirect, before resolving the next destination.
+        url = canonical_platform_url(&url).unwrap_or(url);
+        let addresses = super::media_dns::public_addresses(&url, proxy).await?;
         let host = url.host_str().context("链接缺少域名")?;
         // Established platform pages are handled by their registered yt-dlp extractor.
         // Only application-managed short-link hops and direct-link probes are fetched here.
         if platform_host(host) && !short_host(host) {
             return Ok(MediaSource { url, source_url });
         }
-        let mut response = probe(&url, &addresses).await?;
+        let (mut response, _tunnel) = probe(&url, &addresses, proxy).await?;
         if response.status().is_redirection() {
             if redirect_count == MAX_REDIRECTS {
                 bail!("链接跳转次数过多");
@@ -234,6 +253,108 @@ pub(crate) async fn prepare_media_source(input: &str) -> Result<MediaSource> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    async fn read_headers(stream: &mut tokio::net::TcpStream) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        while !bytes.ends_with(b"\r\n\r\n") && bytes.len() < 16384 {
+            bytes.push(stream.read_u8().await.unwrap());
+        }
+        bytes
+    }
+
+    #[tokio::test]
+    async fn http_proxy_probe_pins_public_ip_and_preserves_origin_host() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let connect = String::from_utf8(read_headers(&mut stream).await).unwrap();
+            assert!(connect.starts_with("CONNECT 1.1.1.1:80 HTTP/1.1\r\n"));
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+            let request = String::from_utf8(read_headers(&mut stream).await).unwrap();
+            assert!(request.starts_with("GET /audio?id=1 HTTP/1.1\r\n"));
+            assert!(
+                request.to_lowercase().contains("host: media.example:80\r\n")
+                    || request.to_lowercase().contains("host: media.example\r\n")
+            );
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: 4\r\n\r\nRIFF")
+                .await
+                .unwrap();
+        });
+        let origin = Url::parse("http://media.example/audio?id=1").unwrap();
+        let (response, _guard) = probe(&origin, &["1.1.1.1:80".parse().unwrap()], Some(&proxy)).await.unwrap();
+        assert_eq!(response.bytes().await.unwrap().as_ref(), b"RIFF");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn socks_proxy_probe_uses_numeric_target_and_no_second_dns_lookup() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = format!("socks5://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut greeting = [0; 3];
+            stream.read_exact(&mut greeting).await.unwrap();
+            assert_eq!(greeting, [5, 1, 0]);
+            stream.write_all(&[5, 0]).await.unwrap();
+            let mut connect = [0; 10];
+            stream.read_exact(&mut connect).await.unwrap();
+            assert_eq!(connect, [5, 1, 0, 1, 8, 8, 8, 8, 0, 80]);
+            stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
+            let request = String::from_utf8(read_headers(&mut stream).await).unwrap();
+            assert!(request.starts_with("GET /media HTTP/1.1\r\n"));
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .unwrap();
+        });
+        let origin = Url::parse("http://no-dns-needed.example/media").unwrap();
+        let (response, _guard) = probe(&origin, &["8.8.8.8:80".parse().unwrap()], Some(&proxy)).await.unwrap();
+        assert!(response.status().is_success());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn https_proxy_probe_keeps_tls_and_rejects_plaintext_origin() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let connect = String::from_utf8(read_headers(&mut stream).await).unwrap();
+            assert!(connect.starts_with("CONNECT 1.1.1.1:443 HTTP/1.1\r\n"));
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+            let mut tls = [0; 5];
+            stream.read_exact(&mut tls).await.unwrap();
+            assert_eq!(&tls[..2], &[0x16, 0x03]);
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        });
+        let origin = Url::parse("https://media.example/media").unwrap();
+        assert!(probe(&origin, &["1.1.1.1:443".parse().unwrap()], Some(&proxy)).await.is_err());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn unavailable_proxy_never_falls_back_to_direct() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let origin = Url::parse("http://media.example/media").unwrap();
+        let error = probe(&origin, &["1.1.1.1:80".parse().unwrap()], Some(&proxy))
+            .await
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("网络代理"));
+        assert!(
+            super::super::media_probe_tunnel::open(&proxy, "127.0.0.1:80".parse().unwrap(), &origin)
+                .await
+                .is_err()
+        );
+    }
 
     #[test]
     fn rejects_non_network_credential_and_private_urls() {
@@ -280,6 +401,37 @@ mod tests {
         assert!(platform_host("v.douyin.com"));
         assert!(!platform_host("evilyoutube.com"));
         assert!(!platform_host("youtube.com.example.org"));
+    }
+
+    #[test]
+    fn douyin_mobile_video_shares_use_the_supported_extractor_route() {
+        for host in ["www.iesdouyin.com", "iesdouyin.com"] {
+            let original = Url::parse(&format!("https://{host}/share/video/7710047119486821233/?region=CN&share_sign=public-share")).unwrap();
+            let canonical = canonical_platform_url(&original).unwrap();
+            assert_eq!(canonical.as_str(), "https://www.douyin.com/video/7710047119486821233");
+            assert_eq!(original.host_str(), Some(host));
+            assert_eq!(persistable_source(&original).unwrap(), original.as_str());
+            assert!(canonical.query().is_none());
+        }
+    }
+
+    #[test]
+    fn douyin_normalization_rejects_other_hosts_routes_ports_and_non_numeric_ids() {
+        for input in [
+            "https://iesdouyin.com.evil.test/share/video/7710047119486821233/",
+            "https://eviliesdouyin.com/share/video/7710047119486821233/",
+            "https://www.iesdouyin.com:8443/share/video/7710047119486821233/",
+            "https://www.iesdouyin.com/share/user/7710047119486821233/",
+            "https://www.iesdouyin.com/share/video/7710047119486821233/extra",
+            "https://www.iesdouyin.com/share/video/000/",
+            "https://www.iesdouyin.com/share/video/not-an-id/",
+            "https://www.iesdouyin.com/share/video/%31%32%33/",
+            "https://www.iesdouyin.com/share/video/123456789012345678901/",
+            "https://www.douyin.com/video/7710047119486821233",
+            "https://v.douyin.com/OUs6v2SgfA4/",
+        ] {
+            assert!(canonical_platform_url(&Url::parse(input).unwrap()).is_none(), "{input}");
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@ import { removeRecordingPathSettings } from './remove-recording-path-settings'
  *
  * Give each migration the next sequential version and append it to the list.
  * Never reuse, reorder, or remove released migrations: users may upgrade from
- * any older Vibe release and must execute every missing migration in order.
+ * any older Sonatario release and must execute every missing migration in order.
  *
  * If a released migration needs a follow-up fix, append another migration.
  * The stored version advances only after a migration succeeds, so keep each

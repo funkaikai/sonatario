@@ -273,6 +273,7 @@ const dialogHandlers: CommandHandlerMap = {
 		if (options.directory) {
 			return options.multiple ? [DOCUMENTS_FOLDER] : DOCUMENTS_FOLDER
 		}
+		if (options.filters?.some((filter) => filter.extensions.includes('md'))) return `${DOCUMENTS_FOLDER}/SKILL.md`
 		// multiple:true simulates a multi-select so the batch queue UI is reachable in browser
 		// mode; the floating mock toolbar (runtime.ts) can force single-file picks instead.
 		if (options.multiple && localStorage.getItem('mock-dialog-multi') !== 'off') {

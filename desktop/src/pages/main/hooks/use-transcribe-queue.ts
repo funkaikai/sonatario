@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import * as webview from '@tauri-apps/api/webviewWindow'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -15,27 +15,21 @@ import { notify } from '~/lib/notify'
 import { autoProjectName } from '~/lib/project-name'
 import { gpuOutOfMemoryBefore, rememberGpuOutOfMemory } from '~/lib/gpu-memory'
 import { fatalRunError, isGpuOutOfMemory, isUserError, serverErrorCodes } from '~/lib/server-errors'
-import type { Segment, SpeakerNames, Transcript } from '~/lib/transcript'
-import {
-	notifyTranscriptsChanged,
-	renameTranscript,
-	saveTranscript,
-	updateTranscriptSegments,
-	updateTranscriptSpeakerNames,
-	updateTranscriptSummary,
-	updateTranscriptThread,
-	type AiThreadEntry,
-	type TranscriptRecord,
-	type SaveTranscriptResult,
-	type TranscriptEntry,
-} from '~/lib/transcripts-store'
+import type { Segment, Transcript } from '~/lib/transcript'
+import type { TranscriptRecord } from '~/lib/transcripts-store'
 import type { ProjectSource } from '~/lib/types'
 import { ErrorModalContext } from '~/providers/error-modal'
 import { withoutUnsupportedOptions } from '~/lib/model'
 import { lockModel } from '~/lib/model-lock'
+import { getCloudAsrSettings, transcribeCloud, cancelCloudTranscription, acknowledgeCloudTranscription, isCloudProvider, type CloudProviderConfig, type CloudProgress } from '~/lib/cloud-asr'
+import { cloudConcurrency } from '~/lib/transcription-concurrency'
+import { cloudSource, usesCloud } from '~/lib/transcription-source'
+import { parseSubtitlePayload, type SubtitlePayload } from '~/lib/media-subtitles'
 import { type Preference, usePreferenceProvider } from '~/providers/preference'
 
 import type { BatchProgress, BatchSummary, EnqueueItem, Job, TranscribeQueue } from './transcribe-queue-types'
+import { useProjectEdits } from './use-project-edits'
+export { reconcileProjectName } from './use-project-edits'
 export type { BatchProgress, BatchSummary, EnqueueItem, Job, JobStatus, TranscribeQueue } from './transcribe-queue-types'
 let jobCounter = 0
 function nextJobId() {
@@ -76,625 +70,375 @@ function errorParts(error: unknown) {
 	return { code: object?.code, message: object?.message || String(error) }
 }
 
-/** Re-read the live title after every rename so slow disk I/O can never restore a stale draft. */
-export async function reconcileProjectName(
-	initialName: string,
-	saved: SaveTranscriptResult,
-	latestName: () => string | undefined,
-	rename: (path: string, name: string) => Promise<TranscriptEntry | null> = renameTranscript,
-	onRenamed?: (saved: SaveTranscriptResult) => void,
-) {
-	let current = saved
-	let appliedName = initialName
-	for (;;) {
-		const desiredName = latestName()
-		if (!desiredName || desiredName === appliedName) return current
-		const renamed = await rename(current.recordPath, desiredName)
-		if (!renamed) return current
-		current = { recordPath: renamed.path, mediaPath: renamed.mediaPath ?? current.mediaPath }
-		appliedName = desiredName
-		onRenamed?.(current)
-	}
+interface Execution {
+	preference: Preference
+	cloud: Promise<CloudProviderConfig> | null
+	subtitle?: SubtitlePayload
+	cancelled: boolean
+	cloudRequestId?: string
+	localStarted?: boolean
+}
+interface QueueBatch {
+	startedAt: number
+	ids: Set<string>
+	exports: Promise<AutoExportResult | null>[]
 }
 
-/**
- * One sequential transcription queue: the model is loaded once, then every queued file runs
- * in order. Segments of the currently running file stream in live through `new_segment`.
- */
+/** Local inference has one lane; independent cloud jobs have a bounded pool. */
 export function useTranscribeQueue(): TranscribeQueue {
 	const preference = usePreferenceProvider()
 	const preferenceRef = useRef(preference)
-	const runPreferenceRef = useRef<Preference | null>(null)
+	preferenceRef.current = preference
 	const { setState: setErrorModal } = useContext(ErrorModalContext)
-
 	const [jobs, setJobs] = useState<Job[]>([])
 	const jobsRef = useRef<Job[]>([])
-	const [activeId, setActiveId] = useState<string | null>(null)
-	const activeIdRef = useRef<string | null>(null)
 	const [selectedId, setSelectedId] = useState<string | null>(null)
 	const selectedIdRef = useRef<string | null>(null)
-	const pinnedRef = useRef(false)
 	const [running, setRunning] = useState(false)
 	const runningRef = useRef(false)
-	const [isAborting, setIsAborting] = useState(false)
-	const abortCurrentRef = useRef(false)
-	const abortAllRef = useRef(false)
-	const projectOperationsRef = useRef(new Map<string, Promise<unknown>>())
-
-	useEffect(() => {
-		preferenceRef.current = preference
-	}, [preference])
+	const mounted = useRef(true)
+	const executions = useRef(new Map<string, Execution>())
+	const active = useRef(new Map<string, Execution>())
+	const batchRef = useRef<QueueBatch | null>(null)
+	const [batch, setBatch] = useState<BatchProgress | null>(null)
+	const [batchSummary, setBatchSummary] = useState<BatchSummary | null>(null)
+	const pumpRef = useRef<() => void>(() => {})
+	const listenersReady = useRef<Promise<unknown>>(Promise.resolve())
 
 	const commit = useCallback((next: Job[]) => {
 		jobsRef.current = next
-		setJobs(next)
+		if (mounted.current) setJobs(next)
 	}, [])
-
-	const patch = useCallback(
-		(id: string, changes: Partial<Job>) => {
-			commit(jobsRef.current.map((job) => (job.id === id ? { ...job, ...changes } : job)))
-		},
-		[commit],
-	)
-
+	const patch = useCallback((id: string, changes: Partial<Job>) => {
+		commit(jobsRef.current.map((job) => job.id === id ? { ...job, ...changes } : job))
+	}, [commit])
 	const select = useCallback((id: string | null) => {
 		selectedIdRef.current = id
 		setSelectedId(id)
 	}, [])
+	const { persist, saveJob, updateSegmentText, setSegmentSpeaker, renameJob, previewJobName,
+		setJobSummary, setJobThread, setJobReadingDraft, setJobReadingAnnotations, setJobNote, setSpeakerName } = useProjectEdits({ jobsRef, preferenceRef, patch })
 
-	const selectJob = useCallback(
-		(id: string) => {
-			pinnedRef.current = true
-			select(id)
-		},
-		[select],
-	)
+	useEffect(() => {
+		mounted.current = true
+		const local = (id: string) => {
+			const run = active.current.get(id)
+			return run && !run.cloud && !run.subtitle && !run.cancelled ? run : null
+		}
+		const unlisteners: Promise<UnlistenFn>[] = [
+			listen<{ requestId: string; progress: number }>('local_transcribe_progress', ({ payload }) => {
+				if (local(payload.requestId) && payload.progress >= 0 && payload.progress <= 100) patch(payload.requestId, { progress: payload.progress })
+			}),
+			listen<{ requestId: string; segment: Segment }>('local_transcribe_segment', ({ payload }) => {
+				if (!local(payload.requestId)) return
+				const job = jobsRef.current.find((job) => job.id === payload.requestId)
+				if (job) patch(job.id, { segments: [...job.segments, payload.segment] })
+			}),
+			listen<CloudProgress>('cloud_asr_progress', ({ payload }) => {
+				for (const [id, run] of active.current) {
+					if (!run.cancelled && run.cloudRequestId === payload.requestId) patch(id, { cloudStage: payload.stage, cloudProgress: payload.progress })
+				}
+			}),
+		]
+		listenersReady.current = Promise.all(unlisteners)
+		return () => {
+			mounted.current = false
+			for (const [id, run] of active.current) {
+				run.cancelled = true
+				if (run.cloudRequestId) void cancelCloudTranscription(run.cloudRequestId).catch(() => undefined)
+				else if (run.localStarted) void invoke('cancel_local_transcription', { requestId: id }).catch(() => undefined)
+			}
+			stopKeepAwake(KEEP_AWAKE.queue)
+			unlisteners.forEach((promise) => { void promise.then((unlisten) => unlisten()) })
+		}
+	}, [patch])
 
-	const serializeProjectOperation = useCallback(<T>(jobId: string, operation: () => Promise<T>): Promise<T> => {
-		const previous = projectOperationsRef.current.get(jobId) ?? Promise.resolve()
-		const current = previous.catch(() => undefined).then(operation)
-		projectOperationsRef.current.set(jobId, current)
-		void current.finally(() => {
-			if (projectOperationsRef.current.get(jobId) === current) projectOperationsRef.current.delete(jobId)
-		})
+	const autoExportJob = useCallback(async (job: Job, segments: Segment[], current = preferenceRef.current): Promise<AutoExportResult | null> => {
+		if (!current.autoExport.enabled || segments.length === 0) return null
+		const result = await exportTranscript(
+			{ name: job.name, path: job.path, segments, summary: job.summary, speakerNames: job.speakerNames }, current.autoExport,
+			{ direction: current.textAreaDirection, theme: current.exportOptions.theme,
+				showTimestamps: current.exportOptions.showTimestamps, showSpeakers: current.exportOptions.showSpeakers,
+				speakerLabel: m.speakerPrefix(), labels: { transcript: m.exportTranscript(), summary: m.exportSummary() } },
+			tauriExportIo(current.projectsPath), { skipped: (names) => m.autoExportSkipped({ names }), fallback: m.autoExportFallback() },
+		)
+		patch(job.id, { exported: result })
+		return result
+	}, [patch])
+
+	const snapshotExecution = useCallback((id: string, input: Preference, subtitle?: SubtitlePayload) => {
+		// Preference contains setter functions, so clone the data that execution consumes explicitly.
+		const current: Preference = { ...input, modelOptions: { ...input.modelOptions },
+			modelMetadata: input.modelMetadata ? structuredClone(input.modelMetadata) : null,
+			autoExport: structuredClone(input.autoExport), exportOptions: input.exportOptions ? { ...input.exportOptions } : input.exportOptions }
+		const provider = current.transcriptionService
+		const cloud = !subtitle && usesCloud(current) && isCloudProvider(provider) ? getCloudAsrSettings().then((settings) => {
+			const entry = settings.providers.find((entry) => entry.config.provider === provider)
+			if (!entry?.hasCredentials) throw new Error('请先在设置 → 云端识别引擎中填写所选云服务的凭据。')
+			return { ...entry.config }
+		}) : null
+		// Queued jobs may wait before a slot opens; retain their error for that job without an unhandled rejection.
+		void cloud?.catch(() => undefined)
+		executions.current.set(id, { preference: current, cloud, subtitle, cancelled: false })
 		return current
 	}, [])
 
-	useEffect(() => {
-		const unlisteners: Promise<UnlistenFn>[] = []
+	const refreshBatch = useCallback(() => {
+		const group = batchRef.current
+		if (!group || group.ids.size < 2) return
+		const members = jobsRef.current.filter((job) => group.ids.has(job.id))
+		const done = members.filter((job) => !['queued', 'running'].includes(job.status)).length
+		setBatch({ total: group.ids.size, done, startedAt: group.startedAt, secondsPerFile: null })
+	}, [])
 
-		unlisteners.push(
-			listen<number>('transcribe_progress', ({ payload }) => {
-				const id = activeIdRef.current
-				if (id && payload >= 0 && payload <= 100) patch(id, { progress: payload })
-			}),
-		)
-		unlisteners.push(
-			listen<Segment>('new_segment', ({ payload }) => {
-				const id = activeIdRef.current
-				if (!id) return
-				commit(jobsRef.current.map((job) => (job.id === id ? { ...job, segments: [...job.segments, payload] } : job)))
-			}),
-		)
-
-		return () => {
-			unlisteners.forEach((promise) => promise.then((unlisten) => unlisten()))
+	const finishBatch = useCallback((group: QueueBatch) => {
+		setBatch(null)
+		const members = jobsRef.current.filter((job) => group.ids.has(job.id))
+		if (!members.some((job) => job.status === 'done')) return
+		const finished = preferenceRef.current
+		if (finished.soundOnFinish) void new Audio(successSound).play().catch(() => undefined)
+		if (finished.focusOnFinish) {
+			void webview.getCurrentWebviewWindow().unminimize()
+			void webview.getCurrentWebviewWindow().setFocus()
 		}
-	}, [commit, patch])
+		if (group.ids.size < 2) return
+		void Promise.all(group.exports).then((exports) => {
+			if (!mounted.current || batchRef.current) return
+			const results = exports.filter((result): result is AutoExportResult => Boolean(result))
+			const counts = summarizeResults(results)
+			setBatchSummary({ total: group.ids.size, seconds: Math.round((Date.now() - group.startedAt) / 1000), ...counts,
+				folder: sharedFolder(results), exceptions: jobsRef.current.filter((job) => group.ids.has(job.id) && job.exported && job.exported.status !== 'exported')
+					.map((job) => ({ name: job.name, detail: job.exported?.detail ?? job.exported?.status ?? '' })) })
+			void notify(m.batchFinishedTitle(), m.batchFinishedFiles({ count: String(members.filter((job) => job.status === 'done').length) }))
+		}).catch(() => undefined)
+	}, [])
 
-	const failPending = useCallback(
-		(message: string) => {
-			commit(jobsRef.current.map((job) => (job.status === 'queued' || job.status === 'running' ? { ...job, status: 'error', error: message } : job)))
-		},
-		[commit],
-	)
-
-	const [batch, setBatch] = useState<BatchProgress | null>(null)
-	const [batchSummary, setBatchSummary] = useState<BatchSummary | null>(null)
-	const runResultsRef = useRef<Map<string, AutoExportResult>>(new Map())
-
-	/**
-	 * Write a finished transcript in the auto-export formats. Never throws and never touches
-	 * the job's status: the transcription succeeded whatever happens to the files.
-	 */
-	const autoExportJob = useCallback(
-		async (job: Job, segments: Segment[]): Promise<AutoExportResult | null> => {
-			const current = preferenceRef.current
-			if (!current.autoExport.enabled || segments.length === 0) return null
-			const result = await exportTranscript(
-				{ name: job.name, path: job.path, segments, summary: job.summary, speakerNames: job.speakerNames },
-				current.autoExport,
-				{
-					direction: current.textAreaDirection,
-					theme: current.exportOptions.theme,
-					showTimestamps: current.exportOptions.showTimestamps,
-					showSpeakers: current.exportOptions.showSpeakers,
-					speakerLabel: m.speakerPrefix(),
-					labels: { transcript: m.exportTranscript(), summary: m.exportSummary() },
-				},
-				tauriExportIo(current.projectsPath),
-				{ skipped: (names) => m.autoExportSkipped({ names }), fallback: m.autoExportFallback() },
-			)
-			patch(job.id, { exported: result })
-			runResultsRef.current.set(job.id, result)
-			return result
-		},
-		[patch],
-	)
-
-	/**
-	 * Auto-save a finished job into the transcripts store. Fire-and-forget on purpose: persistence
-	 * must never delay or break the queue, so failures only surface in the console.
-	 */
-	const persist = useCallback(
-		(job: Job, segments: Segment[]) => {
-			const current = preferenceRef.current
-			if (!current.saveTranscripts || segments.length === 0) return
-			void saveTranscript({
-				name: job.name,
-				sourcePath: job.path,
-				projectsPath: current.projectsPath,
-				moveSourceMedia: job.source === 'record' || job.source === 'url',
-				segments,
-				language: job.language ?? current.modelOptions.lang,
-				modelPath: job.modelPath ?? current.modelPath,
-				sourceUrl: job.sourceUrl,
-			}).then((saved) => {
-				if (!saved) return
-				// Vibe-owned staging media may be gone now; switch playback to the durable project copy
-				// immediately, before any slower title reconciliation.
-				patch(job.id, { savedPath: saved.recordPath, path: saved.mediaPath })
-				void serializeProjectOperation(job.id, async () => {
-					const final = await reconcileProjectName(
-						job.name,
-						saved,
-						() => jobsRef.current.find((candidate) => candidate.id === job.id)?.name,
-						renameTranscript,
-						(step) => patch(job.id, { savedPath: step.recordPath, path: step.mediaPath }),
-					)
-
-					patch(job.id, { savedPath: final.recordPath, path: final.mediaPath })
-					notifyTranscriptsChanged()
-				})
-			})
-		},
-		[patch, serializeProjectOperation],
-	)
-
-	const runLoop = useCallback(async () => {
-		if (runningRef.current) return
-		runningRef.current = true
-		const unlockModel = lockModel()
-		setRunning(true)
-		abortAllRef.current = false
-		setIsAborting(false)
-		startKeepAwake(KEEP_AWAKE.queue)
-		let completedAny = false
-		const runStartedAt = Date.now()
-		const runTotal = jobsRef.current.filter((job) => job.status === 'queued').length
-		const runIds = new Set(jobsRef.current.filter((job) => job.status === 'queued').map((job) => job.id))
-		let runDone = 0
-		let runSeconds = 0
-		runResultsRef.current = new Map()
-		if (runTotal > 1) {
-			setBatchSummary(null)
-			setBatch({ total: runTotal, done: 0, startedAt: runStartedAt, secondsPerFile: null })
-		}
-
+	const execute = useCallback(async (id: string, run: Execution) => {
+		const current = run.preference
+		let cloudConfig: CloudProviderConfig | null = null
+		let unlock: (() => void) | undefined
+		const startedAt = performance.now()
+		const job = jobsRef.current.find((job) => job.id === id)!
+		const present = () => mounted.current && jobsRef.current.some((item) => item.id === id)
+		const check = () => { if (run.cancelled || !present()) throw { code: 'cancelled', message: '转录已取消' } }
+		trackTranscribeStarted('main', job.path)
 		try {
-			const current = runPreferenceRef.current ?? preferenceRef.current
-			if (!current.modelPath) {
-				failPending(m.noModelSelected())
-				toast.error(m.noModelSelected(), { position: 'bottom-center' })
-				return
-			}
-
-			// Once the GPU runs out of memory the rest of the run stays on the CPU, and so does
-			// this model on every later launch: a loaded model that fits can still overflow once
-			// the working buffers of a long file or diarization arrive.
-			let onCpu = current.noGpu || gpuOutOfMemoryBefore(current.modelPath)
-			let shared: Record<string, unknown>
-			try {
-				const loadResult = await invoke<string>('load_model', {
-					modelPath: current.modelPath,
-					gpuDevice: current.gpuDevice,
-					noGpu: onCpu,
-					unloadTimeoutMinutes: current.unloadTimeoutMinutes,
-				})
+			await listenersReady.current
+			check()
+			let result: Transcript
+			if (run.subtitle) {
+				result = { segments: run.subtitle.segments }
+			} else if (run.cloud) {
+				cloudConfig = await run.cloud
+				check()
+				run.cloudRequestId = `cloud-${crypto.randomUUID()}`
+				patch(id, { cloudRequestId: run.cloudRequestId, cloudStage: 'preparing', cloudProgress: null,
+					transcriptionSource: cloudSource(cloudConfig), modelPath: null, language: 'auto' })
+				result = await transcribeCloud({ requestId: run.cloudRequestId, path: job.path, config: cloudConfig })
+			} else {
+				if (!current.modelPath) throw { code: 'invalid_request', message: m.noModelSelected() }
+				patch(id, { transcriptionSource: undefined, cloudRequestId: undefined, cloudStage: undefined, cloudProgress: undefined })
+				unlock = lockModel()
+				const loadResult = await invoke<string>('load_model', { modelPath: current.modelPath, gpuDevice: current.gpuDevice,
+					noGpu: current.noGpu || gpuOutOfMemoryBefore(current.modelPath), unloadTimeoutMinutes: current.unloadTimeoutMinutes })
 				if (loadResult === 'gpu_fallback') toast.warning(m.gpuFallbackToCpu(), { position: 'bottom-center', duration: 8000 })
-				shared = await buildSharedOptions(current)
-			} catch (error) {
-				const { message } = errorParts(error)
-				failPending(message)
-				setErrorModal?.({ log: message, open: true })
-				return
-			}
-
-			while (!abortAllRef.current) {
-				const next = jobsRef.current.find((job) => job.status === 'queued')
-				if (!next) break
-
-				activeIdRef.current = next.id
-				setActiveId(next.id)
-				if (!pinnedRef.current) select(next.id)
-				patch(next.id, { status: 'running', progress: 0, segments: [], error: undefined })
-				abortCurrentRef.current = false
-
-				const startedAt = performance.now()
-				trackTranscribeStarted('main', next.path)
-				try {
-					const result = await invoke<Transcript>('transcribe', {
-						options: {
-							path: next.path,
-							...withoutUnsupportedOptions(current.modelOptions, current.modelMetadata?.capabilities),
-							...shared,
-						},
-					})
-					const seconds = Math.round((performance.now() - startedAt) / 1000)
-					patch(next.id, { status: 'done', progress: 100, segments: result.segments, seconds })
-					completedAny = true
-					runDone += 1
-					runSeconds += seconds
-					if (runTotal > 1) setBatch({ total: runTotal, done: runDone, startedAt: runStartedAt, secondsPerFile: runSeconds / runDone })
-					if (next.savedPath) {
-						// Renaming a project is asynchronous. Serialize the transcript write behind it and
-						// re-read the live path so completion can never target the folder's old name.
-						void serializeProjectOperation(next.id, async () => {
-							const savedPath = jobsRef.current.find((candidate) => candidate.id === next.id)?.savedPath
-							if (
-								savedPath &&
-								(await updateTranscriptSegments(savedPath, result.segments, {
-									modelPath: current.modelPath,
-									language: current.modelOptions.lang,
-								}))
-							)
-								notifyTranscriptsChanged()
-						})
-					} else {
-						persist(next, result.segments)
-					}
-					if (!abortCurrentRef.current && !abortAllRef.current) void autoExportJob(next, result.segments)
-					// An abort resolves as a success carrying the partial segments, so only these flags tell them apart.
-					if (abortCurrentRef.current || abortAllRef.current) {
-						trackTranscribeCancelled('main', next.path)
-					} else {
-						trackTranscribeSucceeded('main', { durationSeconds: seconds, segmentsCount: result.segments.length })
-					}
-				} catch (error) {
-					if (abortCurrentRef.current || abortAllRef.current) {
-						patch(next.id, { status: 'cancelled', progress: 0 })
-						trackTranscribeCancelled('main', next.path)
-					} else {
+				check()
+				const shared = await buildSharedOptions(current)
+				let onCpu = current.noGpu || loadResult === 'gpu_fallback' || gpuOutOfMemoryBefore(current.modelPath)
+				for (;;) {
+					check()
+					run.localStarted = true
+					try {
+						result = await invoke<Transcript>('transcribe', { requestId: id, options: { path: job.path,
+							...withoutUnsupportedOptions(current.modelOptions, current.modelMetadata?.capabilities), ...shared } })
+						break
+					} catch (error) {
 						const { code, message } = errorParts(error)
-						if (!onCpu && isGpuOutOfMemory(code, message) && (await reloadOnCpu(current))) {
+						if (!run.cancelled && !onCpu && isGpuOutOfMemory(code, message) && await reloadOnCpu(current)) {
 							onCpu = true
 							rememberGpuOutOfMemory(current.modelPath)
 							trackGpuOutOfMemory('main', { signal: code === serverErrorCodes.GPU_OUT_OF_MEMORY ? 'error_code' : 'process_death' })
 							toast.warning(m.gpuFallbackToCpu(), { position: 'bottom-center', duration: 8000 })
-							// Back to the queue for one more try; on the CPU an overflow is the plain error.
-							patch(next.id, { status: 'queued', progress: 0 })
-							continue
-						}
-						patch(next.id, { status: 'error', progress: 0, error: message })
-						const userError = Boolean(code && isUserError(code))
-						trackTranscribeFailed('main', next.path, { errorMessage: message, userError })
-						if (userError) {
-							toast.error(`${m.error()}: ${message}`, { position: 'bottom-center' })
-						} else {
-							setErrorModal?.({ log: message, open: true })
-							// A dead sidecar or an unloaded model fails every following file the same way.
-							const fatal = fatalRunError(code, message)
-							if (fatal) {
-								toast.error(fatal === 'no_model' ? m.noModelLoadedBatchStopped() : m.transcribeEngineStoppedBatchStopped(), {
-									position: 'bottom-center',
-								})
-								failPending(message)
-								break
-							}
-						}
+							patch(id, { progress: 0, segments: [] })
+						} else throw error
 					}
-				} finally {
-					abortCurrentRef.current = false
-					setIsAborting(false)
 				}
 			}
-
-			if (abortAllRef.current) {
-				commit(jobsRef.current.map((job) => (job.status === 'queued' ? { ...job, status: 'cancelled' } : job)))
+			if (!present()) return
+			const seconds = Math.round((performance.now() - startedAt) / 1000)
+			const transcriptionSource = run.subtitle?.source ?? (cloudConfig ? cloudSource(cloudConfig) : undefined)
+			const modelPath = run.subtitle || cloudConfig ? null : current.modelPath
+			const language = run.subtitle?.source.language ?? (cloudConfig ? 'auto' : current.modelOptions.lang)
+			patch(id, { status: run.cancelled ? 'cancelled' : 'done', progress: run.cancelled ? 0 : 100,
+				...(job.generateIllustrations && current.saveTranscripts ? { savingMedia: true } : {}),
+				segments: result.segments, seconds, modelPath, language, transcriptionSource, ...(!run.cancelled ? { hydrated: false } : {}) })
+			const latest = jobsRef.current.find((item) => item.id === id)!
+			const saving = current.saveTranscripts ? latest.savedPath
+				? saveJob(id, { modelPath, language, transcriptionSource }) : persist({ ...latest, modelPath, language, transcriptionSource }, result.segments, current) : undefined
+			if (job.generateIllustrations && current.saveTranscripts) {
+				void Promise.resolve(saving).catch(() => undefined).then(() => { if (present()) patch(id, { savingMedia: false }) })
+			}
+			if (!run.cancelled && run.cloudRequestId && saving) void saving.then((saved) => saved ? acknowledgeCloudTranscription(run.cloudRequestId!) : undefined).catch(() => undefined)
+			if (run.cancelled) trackTranscribeCancelled('main', job.path)
+			else {
+				trackTranscribeSucceeded('main', { durationSeconds: seconds, segmentsCount: result.segments.length })
+				const exporting = autoExportJob(latest, result.segments, current).catch(() => null)
+				batchRef.current?.exports.push(exporting)
+			}
+		} catch (error) {
+			if (!present()) return
+			const { code, message } = errorParts(error)
+			if (run.cancelled || code === 'cancelled') {
+				patch(id, { status: 'cancelled', progress: 0 })
+				trackTranscribeCancelled('main', job.path)
+			} else {
+				patch(id, { status: 'error', progress: 0, error: message })
+				const userError = Boolean(code && isUserError(code))
+				trackTranscribeFailed('main', job.path, { errorMessage: message, userError })
+				if (userError) toast.error(`${m.error()}: ${message}`, { position: 'bottom-center' })
+				else setErrorModal?.({ log: message, open: true })
+				if (!run.cloud && !run.subtitle && fatalRunError(code, message)) {
+					commit(jobsRef.current.map((item) => {
+						const waiting = executions.current.get(item.id)
+						if (item.status !== 'queued' || !waiting || waiting.cloud || waiting.subtitle || waiting.preference.modelPath !== current.modelPath) return item
+						executions.current.delete(item.id)
+						return { ...item, status: 'error', error: message }
+					}))
+				}
 			}
 		} finally {
-			stopKeepAwake(KEEP_AWAKE.queue)
-			activeIdRef.current = null
-			setActiveId(null)
-			runningRef.current = false
-			runPreferenceRef.current = null
-			unlockModel()
-			setRunning(false)
-			setIsAborting(false)
-
-			setBatch(null)
-			if (completedAny && runTotal > 1) {
-				// Export results may still be landing; wait for the ones this run started.
-				await new Promise((resolve) => setTimeout(resolve, 50))
-				const results = [...runIds].map((id) => runResultsRef.current.get(id)).filter((r): r is AutoExportResult => Boolean(r))
-				const counts = summarizeResults(results)
-				const summary: BatchSummary = {
-					total: runTotal,
-					seconds: Math.round((Date.now() - runStartedAt) / 1000),
-					...counts,
-					folder: sharedFolder(results),
-					exceptions: jobsRef.current
-						.filter((job) => runIds.has(job.id) && job.exported && job.exported.status !== 'exported')
-						.map((job) => ({ name: job.name, detail: job.exported?.detail ?? job.exported?.status ?? '' })),
-				}
-				setBatchSummary(summary)
-				const exportedLine = preferenceRef.current.autoExport.enabled
-					? m.batchFinishedExported({ count: String(counts.exported + counts.fallback) })
-					: m.batchFinishedFiles({ count: String(runDone) })
-				void notify(m.batchFinishedTitle(), exportedLine)
-			}
-			if (completedAny) {
-				const finished = preferenceRef.current
-				if (finished.soundOnFinish) new Audio(successSound).play()
-				if (finished.focusOnFinish) {
-					webview.getCurrentWebviewWindow().unminimize()
-					webview.getCurrentWebviewWindow().setFocus()
-				}
-			}
-
-			// A file enqueued while the loop was winding down would otherwise stay queued forever.
-			if (!abortAllRef.current && jobsRef.current.some((job) => job.status === 'queued')) void runLoop()
+			unlock?.()
+			active.current.delete(id)
+			executions.current.delete(id)
+			if (present()) patch(id, { cancelling: false })
+			if (mounted.current) pumpRef.current()
 		}
-	}, [autoExportJob, commit, failPending, patch, persist, select, serializeProjectOperation, setErrorModal])
+	}, [autoExportJob, commit, patch, persist, saveJob, setErrorModal])
 
-	const unexportedCount = jobs.filter((job) => job.status === 'done' && job.segments.length > 0 && !job.exported).length
+	const pump = useCallback(() => {
+		if (!mounted.current) return
+		let localCount = [...active.current.values()].filter((run) => !run.cloud && !run.subtitle).length
+		let cloudCount = [...active.current.values()].filter((run) => run.cloud).length
+		const limit = cloudConcurrency(preferenceRef.current.cloudConcurrency)
+		for (const job of jobsRef.current) {
+			if (job.status !== 'queued' || active.current.has(job.id)) continue
+			const run = executions.current.get(job.id)
+			if (!run || run.cancelled || (!run.subtitle && (run.cloud ? cloudCount >= limit : localCount >= 1))) continue
+			if (run.cloud) cloudCount++; else if (!run.subtitle) localCount++
+			active.current.set(job.id, run)
+			patch(job.id, { status: 'running', error: undefined, segments: [], readingDraft: undefined })
+			void execute(job.id, run)
+		}
+		const working = active.current.size > 0
+		if (working && !runningRef.current) startKeepAwake(KEEP_AWAKE.queue)
+		if (!working && runningRef.current) stopKeepAwake(KEEP_AWAKE.queue)
+		runningRef.current = working
+		setRunning(working)
+		refreshBatch()
+		if (!working && batchRef.current) {
+			const group = batchRef.current
+			batchRef.current = null
+			finishBatch(group)
+		}
+	}, [execute, finishBatch, patch, refreshBatch])
+	pumpRef.current = pump
+	useEffect(() => { pump() }, [preference.cloudConcurrency, pump])
 
-	/** "Export all": catch up every finished job with nothing written, with the current settings. */
+	const enqueue = useCallback((files: EnqueueItem[], snapshot?: Preference, selectFirst = true) => {
+		const accepted = files.filter((file) => validPath(file.path.toLowerCase()))
+		if (!accepted.length) {
+			if (files.length) toast.error(m.supportsFormats(), { position: 'bottom-center' })
+			return
+		}
+		const created = accepted.map((file): Job => {
+			const id = nextJobId()
+			const subtitle = file.subtitle ? parseSubtitlePayload(file.subtitle) : undefined
+			const current = snapshotExecution(id, snapshot ?? preferenceRef.current, subtitle)
+			return { id, inputId: file.inputId, name: file.projectName ?? autoProjectName(file.name, file.source ?? 'file'), path: file.path,
+				createdAt: new Date().toISOString(), source: file.source ?? 'file', sourceUrl: file.sourceUrl,
+				...(file.generateIllustrations ? { generateIllustrations: true } : {}),
+				...(file.collection ? { collection: { ...file.collection } } : {}),
+				...(file.planningSkill ? { planningSkill: { ...file.planningSkill } } : {}),
+				modelPath: subtitle || usesCloud(current) ? null : current.modelPath, transcriptionSource: subtitle?.source,
+				language: subtitle?.source.language ?? current.modelOptions.lang, status: 'queued', progress: 0, segments: [] }
+		})
+		if (!batchRef.current) { batchRef.current = { startedAt: Date.now(), ids: new Set(), exports: [] }; setBatchSummary(null) }
+		for (const job of created) batchRef.current.ids.add(job.id)
+		commit([...jobsRef.current, ...created])
+		if (selectFirst) select(created[0].id)
+		pumpRef.current()
+	}, [commit, select, snapshotExecution])
+
+	const transcribeJob = useCallback((jobId: string) => {
+		const job = jobsRef.current.find((item) => item.id === jobId)
+		if (!job?.hydrated || !job.savedPath || !job.path || !['done', 'error', 'cancelled'].includes(job.status) || job.segments.length) return
+		const current = snapshotExecution(jobId, preferenceRef.current)
+		patch(jobId, { modelPath: usesCloud(current) ? null : current.modelPath, language: current.modelOptions.lang,
+			transcriptionSource: undefined, cloudRequestId: undefined, cloudStage: undefined, cloudProgress: undefined,
+			status: 'queued', progress: 0, error: undefined, cancelling: false })
+		if (!batchRef.current) { batchRef.current = { startedAt: Date.now(), ids: new Set(), exports: [] }; setBatchSummary(null) }
+		batchRef.current.ids.add(jobId)
+		select(jobId)
+		pumpRef.current()
+	}, [patch, select, snapshotExecution])
+
+	const hydrate = useCallback((record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => {
+		const existing = jobsRef.current.find((job) => job.savedPath === savedPath)
+		if (existing) { select(existing.id); return existing.id }
+		const job: Job = { id: nextJobId(), name: record.name, path: audioPath || record.sourcePath, createdAt: record.createdAt,
+			source, sourceUrl: record.sourceUrl, ...(record.collection ? { collection: { ...record.collection } } : {}),
+			...(record.planningSkill ? { planningSkill: { ...record.planningSkill } } : {}),
+			modelPath: record.modelPath, transcriptionSource: record.transcriptionSource, language: record.language,
+			status: 'done', progress: 100, segments: record.segments, savedPath, hydrated: true, summary: record.summary,
+			thread: record.thread, readingDraft: record.readingDraft, note: record.note, speakerNames: record.speakerNames }
+		commit([...jobsRef.current, job])
+		select(job.id)
+		return job.id
+	}, [commit, select])
+
+	const cancelJob = useCallback((id: string, schedule = true) => {
+		const job = jobsRef.current.find((job) => job.id === id)
+		if (!job || !['queued', 'running'].includes(job.status)) return
+		const run = executions.current.get(id)
+		if (!run || run.cancelled) return
+		run.cancelled = true
+		if (job.status === 'queued') { patch(id, { status: 'cancelled' }); executions.current.delete(id) }
+		else {
+			patch(id, { cancelling: true })
+			if (run.cloudRequestId) void cancelCloudTranscription(run.cloudRequestId).catch(() => undefined)
+			else if (run.localStarted) void invoke('cancel_local_transcription', { requestId: id }).catch(() => undefined)
+		}
+		if (schedule) pumpRef.current()
+	}, [patch])
+	const cancelCurrent = useCallback(() => {
+		const selected = selectedIdRef.current
+		const id = selected ?? active.current.keys().next().value
+		if (id) cancelJob(id)
+	}, [cancelJob])
+	const cancelJobs = useCallback((ids: string[]) => {
+		for (const id of new Set(ids)) cancelJob(id, false)
+		pumpRef.current()
+	}, [cancelJob])
+	const cancelAll = useCallback(() => cancelJobs(jobsRef.current.map((job) => job.id)), [cancelJobs])
+	const openComposer = useCallback(() => select(null), [select])
+	const reset = useCallback(() => { cancelAll(); commit([]); select(null) }, [cancelAll, commit, select])
 	const exportFinished = useCallback(async () => {
-		const pending = jobsRef.current.filter((job) => job.status === 'done' && job.segments.length > 0 && !job.exported)
 		const results: AutoExportResult[] = []
-		for (const job of pending) {
+		for (const job of jobsRef.current.filter((job) => job.status === 'done' && job.segments.length && !job.exported)) {
 			const result = await autoExportJob(job, job.segments)
 			if (result) results.push(result)
 		}
-		if (results.length === 0) return
+		if (!results.length) return
 		const counts = summarizeResults(results)
 		const folder = sharedFolder(results)
-		toast.success(m.batchFinishedExported({ count: String(counts.exported + counts.fallback) }), {
-			position: 'bottom-center',
-			...(folder ? { action: { label: m.openFolder(), onClick: () => void openPath({ name: '', path: folder }) } } : {}),
-		})
+		toast.success(m.batchFinishedExported({ count: String(counts.exported + counts.fallback) }), { position: 'bottom-center',
+			...(folder ? { action: { label: m.openFolder(), onClick: () => void openPath({ name: '', path: folder }) } } : {}) })
 	}, [autoExportJob])
-
-	const dismissBatchSummary = useCallback(() => setBatchSummary(null), [])
-
-	const transcribeJob = useCallback(
-		(jobId: string) => {
-			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
-			if (!job?.hydrated || !job.savedPath || !job.path || !['done', 'error', 'cancelled'].includes(job.status) || job.segments.length > 0) return
-			pinnedRef.current = true
-			const current = runPreferenceRef.current ?? preferenceRef.current
-			commit(
-				jobsRef.current.map((candidate) =>
-					candidate.id === jobId
-						? { ...candidate, modelPath: current.modelPath, language: current.modelOptions.lang, status: 'queued', progress: 0, error: undefined }
-						: candidate,
-				),
-			)
-			select(jobId)
-			void runLoop()
-		},
-		[commit, runLoop, select],
-	)
-
-	const enqueue = useCallback(
-		(files: EnqueueItem[], snapshot?: Preference) => {
-			const accepted = files.filter((file) => validPath(file.path.toLowerCase()))
-			if (accepted.length === 0) {
-				if (files.length > 0) toast.error(m.supportsFormats(), { position: 'bottom-center' })
-				return
-			}
-
-			if (!runningRef.current)
-				runPreferenceRef.current = snapshot ?? { ...preferenceRef.current, modelOptions: { ...preferenceRef.current.modelOptions } }
-			const options = runPreferenceRef.current ?? preferenceRef.current
-			const created: Job[] = accepted.map((file) => ({
-				id: nextJobId(),
-				// A re-transcribed project keeps its own title: prefixing it again would grow
-				// "File-multi" into "File-File-multi" on every run.
-				name: file.projectName ?? autoProjectName(file.name, file.source ?? 'file'),
-				path: file.path,
-				source: file.source ?? 'file',
-				sourceUrl: file.sourceUrl,
-				modelPath: options.modelPath,
-				language: options.modelOptions.lang,
-				status: 'queued',
-				progress: 0,
-				segments: [],
-			}))
-			commit([...jobsRef.current, ...created])
-			if (!selectedIdRef.current) select(created[0].id)
-			void runLoop()
-		},
-		[commit, runLoop, select],
-	)
-
-	/** Load a saved transcript as the whole session: one finished job the done view can render. */
-	const hydrate = useCallback(
-		(record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => {
-			// Opening an older Recent while a run is active remains disallowed. A recording finish is
-			// different: its durable project must enter the session even if another job is running.
-			if (runningRef.current && source !== 'record') return null
-			const id = nextJobId()
-			const job: Job = {
-				id,
-				name: record.name,
-				// The project folder's own copy of the media, else the original path it came from.
-				path: audioPath || record.sourcePath,
-				source,
-				sourceUrl: record.sourceUrl,
-				modelPath: record.modelPath,
-				language: record.language,
-				status: 'done',
-				progress: 100,
-				segments: record.segments,
-				savedPath,
-				hydrated: true,
-				summary: record.summary,
-				thread: record.thread,
-				speakerNames: record.speakerNames,
-			}
-			pinnedRef.current = true
-			commit(runningRef.current ? [...jobsRef.current, job] : [job])
-			select(job.id)
-			return id
-		},
-		[commit, select],
-	)
-
-	/**
-	 * Replace the text of one segment. The write back to the store is fire-and-forget for the same
-	 * reason `persist` is: an unwritable file must not cost the user their edit on screen.
-	 */
-	const updateSegmentText = useCallback(
-		(jobId: string, segmentIndex: number, text: string) => {
-			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
-			const segment = job?.segments[segmentIndex]
-			if (!job || !segment || segment.text === text) return
-			const segments = job.segments.map((item, index) => (index === segmentIndex ? { ...item, text } : item))
-			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, segments } : candidate)))
-			if (job.savedPath) void updateTranscriptSegments(job.savedPath, segments)
-		},
-		[commit],
-	)
-
-	const setSegmentSpeaker = useCallback(
-		(jobId: string, segmentIndex: number, speaker: number) => {
-			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
-			const segment = job?.segments[segmentIndex]
-			if (!job || !segment || segment.speaker === speaker) return
-			const segments = job.segments.map((item, index) => (index === segmentIndex ? { ...item, speaker } : item))
-			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, segments } : candidate)))
-			if (job.savedPath) void updateTranscriptSegments(job.savedPath, segments)
-		},
-		[commit],
-	)
-
-	const renameJob = useCallback(
-		async (jobId: string, name: string) => {
-			const next = name.trim()
-			if (!next) return false
-			return serializeProjectOperation(jobId, async () => {
-				const job = jobsRef.current.find((candidate) => candidate.id === jobId)
-				if (!job) return false
-				if (!job.savedPath) {
-					patch(jobId, { name: next })
-					return true
-				}
-				const renamed = await renameTranscript(job.savedPath, next)
-				if (!renamed) return false
-				const latest = jobsRef.current.find((candidate) => candidate.id === jobId)
-				patch(jobId, {
-					...(latest?.name === job.name || latest?.name === next ? { name: next } : {}),
-					savedPath: renamed.path,
-					path: renamed.mediaPath ?? job.path,
-				})
-				notifyTranscriptsChanged()
-				return true
-			})
-		},
-		[patch, serializeProjectOperation],
-	)
-
-	const previewJobName = useCallback((jobId: string, name: string) => patch(jobId, { name }), [patch])
-
-	/** Same fire-and-forget write-back as the segment edits: the screen must not wait on the disk. */
-	const setJobSummary = useCallback(
-		(jobId: string, summary: string) => {
-			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
-			if (!job || job.summary === summary) return
-			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, summary } : candidate)))
-			if (job.savedPath) void updateTranscriptSummary(job.savedPath, summary)
-		},
-		[commit],
-	)
-
-	const setJobThread = useCallback(
-		(jobId: string, thread: AiThreadEntry[]) => {
-			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
-			if (!job) return
-			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, thread } : candidate)))
-			if (job.savedPath) void updateTranscriptThread(job.savedPath, thread)
-		},
-		[commit],
-	)
-
-	const setSpeakerName = useCallback(
-		(jobId: string, speaker: number, name: string) => {
-			const job = jobsRef.current.find((candidate) => candidate.id === jobId)
-			if (!job) return
-			const next = name.trim()
-			const speakerNames: SpeakerNames = { ...job.speakerNames }
-			if (next) speakerNames[speaker] = next
-			else delete speakerNames[speaker]
-			if ((job.speakerNames?.[speaker] ?? '') === next) return
-			commit(jobsRef.current.map((candidate) => (candidate.id === jobId ? { ...candidate, speakerNames } : candidate)))
-			if (job.savedPath) void updateTranscriptSpeakerNames(job.savedPath, speakerNames)
-		},
-		[commit],
-	)
-
-	const cancelCurrent = useCallback(() => {
-		if (!activeIdRef.current) return
-		abortCurrentRef.current = true
-		setIsAborting(true)
-		emit('abort_transcribe')
-	}, [])
-
-	const cancelAll = useCallback(() => {
-		abortAllRef.current = true
-		abortCurrentRef.current = true
-		setIsAborting(true)
-		emit('abort_transcribe')
-		commit(jobsRef.current.map((job) => (job.status === 'queued' ? { ...job, status: 'cancelled' } : job)))
-	}, [commit])
-
-	const reset = useCallback(() => {
-		if (runningRef.current) cancelAll()
-		pinnedRef.current = false
-		commit([])
-		select(null)
-	}, [cancelAll, commit, select])
-
 	const selectedJob = jobs.find((job) => job.id === selectedId) ?? null
-	const hasResults = jobs.some((job) => job.segments.length > 0)
-
-	return {
-		jobs,
-		activeId,
-		selectedId,
-		selectedJob,
-		running,
-		isAborting,
-		hasResults,
-		selectJob,
-		enqueue,
-		transcribeJob,
-		hydrate,
-		updateSegmentText,
-		renameJob,
-		previewJobName,
-		setJobSummary,
-		setJobThread,
-		setSpeakerName,
-		setSegmentSpeaker,
-		cancelCurrent,
-		cancelAll,
-		reset,
-		batch,
-		batchSummary,
-		dismissBatchSummary,
-		unexportedCount,
-		exportFinished,
-	}
+	const activeId = selectedJob?.status === 'running' ? selectedJob.id : jobs.find((job) => job.status === 'running')?.id ?? null
+	return { jobs, selectedId, selectedJob, activeId, running, isAborting: jobs.some((job) => Boolean(job.cancelling)),
+		hasResults: jobs.some((job) => job.segments.length > 0), selectJob: select, enqueue, transcribeJob, hydrate,
+		updateSegmentText, renameJob, previewJobName, setJobSummary, setJobThread, setJobReadingDraft, setJobReadingAnnotations, setJobNote, setSpeakerName, setSegmentSpeaker,
+		cancelJob, cancelJobs, cancelCurrent, cancelAll, openComposer, reset, batch, batchSummary, dismissBatchSummary: useCallback(() => setBatchSummary(null), []),
+		unexportedCount: jobs.filter((job) => job.status === 'done' && job.segments.length && !job.exported).length, exportFinished }
 }

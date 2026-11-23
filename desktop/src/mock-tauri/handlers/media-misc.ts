@@ -1,6 +1,7 @@
 import { emitMockEvent, onMockEvent } from '../event-bus'
 import { APP_LOCAL_DATA, DOCUMENTS_FOLDER, HOME_FOLDER, virtualFs } from '../state'
 import type { CommandHandlerMap } from '../types'
+import { pluginHandlers } from './plugins'
 
 let tempPathCounter = 0
 
@@ -20,11 +21,13 @@ const RECORD_FINISH_DELAY_MS = 200
 const RECORD_LEVEL_TICK_MS = 100
 const YTDLP_TICKS = 20
 const YTDLP_TICK_MS = 100
+const mediaDownloads = new Map<string, { cancelled: boolean }>()
 
 // Module-level mock state (survives across invokes for the lifetime of the page).
 let dictationIndicatorEnabled = false
 let meetingDetectionEnabled = false
 let meetingPromptState: { source: 'meet' | 'zoom' | 'teams' } | null = null
+let bilibiliAuthState: 'missing' | 'ready' = 'missing'
 
 function sleep(ms: number) {
 	return new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -82,7 +85,7 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 			window.clearInterval(levelTimer)
 			setTimeout(() => {
 				virtualFs.set(path, null)
-				emitMockEvent('record_finish', { path, name: basename(path) })
+				emitMockEvent('record_finish', { path, name: basename(path), realtimeSessionId: args.realtimeSessionId })
 			}, RECORD_FINISH_DELAY_MS)
 		})
 		// Resolve immediately, like the real command which spawns a background thread.
@@ -134,26 +137,87 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 		return join(dirname(src), `${stem(basename(src))}${suffix}`)
 	},
 
-	get_default_projects_path: () => `${DOCUMENTS_FOLDER}/Vibe`,
+	get_default_projects_path: () => `${DOCUMENTS_FOLDER}/Sonatario`,
 
 	// Unique like the real one: several downloads in a row must not land on the same file.
 	get_temp_path: (args) => `${APP_LOCAL_DATA}/tmp-${(tempPathCounter += 1)}.${String(args?.ext ?? 'tmp')}`,
 
 	get_agent_paths: () => ({ server: `${APP_LOCAL_DATA}/server`, vibe: `${APP_LOCAL_DATA}/vibe` }),
 
-	// Mirrors the Rust command: `<home>/.claude|.codex/skills/vibe/SKILL.md`, parents created.
+	// Mirrors the Rust command: `<home>/.claude|.codex/skills/sonatario/SKILL.md`, parents created.
 	install_agent_skill: (args) => {
 		const folder = String(args?.target ?? 'claude') === 'codex' ? '.codex' : '.claude'
-		const path = `${HOME_FOLDER}/${folder}/skills/vibe/SKILL.md`
+		const path = `${HOME_FOLDER}/${folder}/skills/sonatario/SKILL.md`
 		virtualFs.set(path, String(args?.contents ?? ''))
 		return path
 	},
 
 	// --- yt-dlp -----------------------------------------------------------------
 
-	pick_media_paths: async () => null,
+	// Status-only demo: no browser access, source path or real Cookie is retained.
+	bilibili_auth_status: () => ({ state: bilibiliAuthState }),
+	import_bilibili_cookies: () => {
+		bilibiliAuthState = 'ready'
+		return { state: bilibiliAuthState }
+	},
+	clear_bilibili_auth: () => {
+		bilibiliAuthState = 'missing'
+		return { state: bilibiliAuthState }
+	},
+
+	pick_media_paths: async (args) => {
+		const paths = await pluginHandlers['plugin:dialog|open']({ options: { multiple: true } }) as string[]
+		const extensions = Array.isArray(args.extensions) ? args.extensions.map((value) => String(value).toLowerCase()) : []
+		const accepted = paths.filter((path) => !extensions.length || extensions.includes(path.slice(path.lastIndexOf('.') + 1).toLowerCase()))
+		return accepted.length ? accepted : null
+	},
 
 	set_tray: async () => null,
+
+	// Virtual demo only: no source is fetched and no real downloader is launched.
+	resolve_media_collection: (args) => {
+		const url = new URL(String(args.url ?? ''))
+		const match = url.pathname.match(/^\/(\d+)\/lists\/(\d+)\/?$/)
+		if (url.hostname !== 'space.bilibili.com' || !match) throw new Error('请提供 B 站合集链接')
+		const kind = url.searchParams.get('type') === 'series' ? 'series' : 'season'
+		const offset = Number(args.offset ?? 0)
+		return { platform: 'bilibili', id: `${kind}:${match[1]}:${match[2]}`, title: '示例合集 · 公开课',
+			url: `https://space.bilibili.com/${match[1]}/lists/${match[2]}?type=${kind}`,
+			entries: offset === 0 ? [
+				{ url: 'https://www.bilibili.com/video/BV1bRnb6DEfQ/', title: '第一课 · 从声音到文字', index: 1, duration: 658 },
+				{ url: 'https://www.bilibili.com/video/BV16Mtt6UE1K/', title: '第二课 · 理解与整理', index: 2, duration: 1220 },
+			] : [], hasMore: false }
+	},
+
+	download_media: async (args) => {
+		const url = new URL(String(args.url ?? ''))
+		const requestId = String(args.requestId ?? '')
+		if (!['http:', 'https:'].includes(url.protocol) || !requestId) throw new Error('模拟下载参数无效')
+		if (mediaDownloads.has(requestId)) throw new Error('模拟下载任务已存在')
+		const state = { cancelled: false }
+		mediaDownloads.set(requestId, state)
+		try {
+			if (url.href.includes('fail')) throw new Error('模拟媒体下载失败')
+			for (const [stage, ticks] of [['downloading', YTDLP_TICKS], ['preparing', 5]] as const) {
+				for (let tick = 0; tick <= ticks; tick += 1) {
+					if (state.cancelled) throw new Error('已取消模拟媒体下载')
+					emitMockEvent('media-download-progress', { requestId, stage, progress: (tick / ticks) * 100 })
+					await sleep(YTDLP_TICK_MS)
+				}
+			}
+			if (state.cancelled) throw new Error('已取消模拟媒体下载')
+			const path = `${APP_LOCAL_DATA}/mock-media-${++tempPathCounter}.m4a`
+			virtualFs.set(path, null)
+			return { path, title: `模拟媒体 · ${url.hostname}`, sourceUrl: url.href }
+		} finally {
+			mediaDownloads.delete(requestId)
+		}
+	},
+
+	cancel_media_download: (args) => {
+		const state = mediaDownloads.get(String(args.requestId ?? ''))
+		if (state) state.cancelled = true
+	},
 
 	download_audio: async (args) => {
 		// A link with "fail" in it stands in for a site yt-dlp cannot fetch.

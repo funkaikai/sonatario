@@ -11,15 +11,16 @@ import { ModifyState } from '~/lib/types'
 import { supportedLanguages } from '~/lib/i18n'
 import { getLocale, getTextDirection, setLocale } from '~/paraglide/runtime.js'
 import { m } from '~/paraglide/messages.js'
-import { DEFAULT_AI, migrateLegacy, type AiSettings } from '~/lib/ai'
-import { readConfig } from '~/lib/config-store'
+import { DEFAULT_AI, normalizeAiSettings, type AiSettings } from '~/lib/ai'
+import { configValuesEqual, readConfig } from '~/lib/config-store'
 import { message } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
 import type { ModelMetadata } from '~/lib/model'
-import { isModelLocked } from '~/lib/model-lock'
+import { useCloudTranscriptionSelection, type TranscriptionService } from '~/lib/cloud-asr'
 
 /** Which build of the engine's CPU backend to run; `auto` lets CPUID decide. */
 export type CpuVariant = 'auto' | 'avx2' | 'baseline'
+export type SubtitlePolicy = 'manual-first' | 'asr'
 
 type Direction = 'ltr' | 'rtl'
 export type HomeTab = 'record' | 'file' | 'link'
@@ -28,7 +29,7 @@ export type HomeTab = 'record' | 'file' | 'link'
  * one-off override that starts from the transcript's own direction each time. */
 export interface ExportOptions {
 	format: TextFormat
-	content: 'transcript' | 'summary' | 'both'
+	content: 'transcript' | 'summary' | 'both' | 'reading'
 	/** Appearance of the exported file, kept apart from the app's own theme — a file gets printed. */
 	theme: 'light' | 'dark'
 	showTimestamps: boolean
@@ -51,6 +52,12 @@ export interface AdvancedTranscribeOptions {
 
 // Define the type of preference
 export interface Preference {
+	transcriptionService?: TranscriptionService
+	setTranscriptionService?: (service: TranscriptionService) => void
+	cloudConcurrency?: number
+	setCloudConcurrency?: (value: number) => void
+	subtitlePolicy?: SubtitlePolicy
+	setSubtitlePolicy?: (policy: SubtitlePolicy) => void
 	displayLanguage: string
 	setDisplayLanguage: ModifyState<string>
 	soundOnFinish: boolean
@@ -138,6 +145,8 @@ export interface Preference {
 	setMeetingDetectionEnabled: ModifyState<boolean>
 	autoTranscribeAfterRecording: boolean
 	setAutoTranscribeAfterRecording: ModifyState<boolean>
+	realtimeTranscriptionEnabled: boolean
+	setRealtimeTranscriptionEnabled: ModifyState<boolean>
 }
 
 // Create the context
@@ -200,6 +209,11 @@ const defaultOptions = {
 
 // Preference provider component
 export function PreferenceProvider({ children }: { children: ReactNode }) {
+	const [transcriptionService, setTranscriptionService] = useCloudTranscriptionSelection()
+	const [cloudConcurrency, setCloudConcurrency] = usePersisted<number>(CONFIG_KEYS.cloudConcurrency, 3)
+	const [savedSubtitlePolicy, setSubtitlePolicy] = usePersisted<SubtitlePolicy>(CONFIG_KEYS.subtitlePolicy, 'manual-first')
+	// An unrecognized saved policy must never enable a new text source implicitly.
+	const subtitlePolicy = savedSubtitlePolicy === 'manual-first' ? 'manual-first' : 'asr'
 	const previousLanguage = useRef(getLocale())
 	const [language, setLanguage] = usePersisted(CONFIG_KEYS.displayLanguage, defaultDisplayLanguage)
 	const [isFirstRun, setIsFirstRun] = usePersisted(CONFIG_KEYS.firstRun, true)
@@ -207,7 +221,7 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	const [modelPath, persistModelPath] = usePersisted<string | null>(CONFIG_KEYS.modelPath, null)
 	const setModelPath: ModifyState<string | null> = useCallback(
 		(next) => {
-			if (!isModelLocked()) persistModelPath(next)
+			persistModelPath(next)
 		},
 		[persistModelPath],
 	)
@@ -231,22 +245,33 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	const [ffmpegOptions, setFfmpegOptions] = usePersisted<FfmpegOptions>(CONFIG_KEYS.ffmpegOptions, defaultOptions.ffmpegOptions)
 	const [projectsPath, setProjectsPath] = usePersisted<string | null>(CONFIG_KEYS.projectsPath, null)
 	const [autoExport, setAutoExport] = usePersisted<AutoExportSettings>(CONFIG_KEYS.autoExport, DEFAULT_AUTO_EXPORT)
-	// The pre-3.2 `summarize.llm` object is read once when `ai` is missing, so nobody loses a key or a prompt.
-	const [ai, setAi] = usePersisted<AiSettings>(
-		CONFIG_KEYS.ai,
-		useMemo(
-			() =>
-				migrateLegacy(
+	// Normalize persisted values too: usePersisted's fallback alone does not migrate an existing `ai` object.
+	const [storedAi, persistAi] = usePersisted<unknown>(CONFIG_KEYS.ai, null)
+	const ai = useMemo(
+		() =>
+			normalizeAiSettings(
+				storedAi,
+				readConfig(CONFIG_KEYS.legacyLlmConfig, null),
+				readConfig(CONFIG_KEYS.legacyAutoSummarizeOnFinish, config.defaultAutoSummarizeOnFinish),
+			),
+		[storedAi],
+	)
+	const setAi: ModifyState<AiSettings> = useCallback(
+		(next) => {
+			persistAi((previous: unknown) => {
+				const current = normalizeAiSettings(
+					previous,
 					readConfig(CONFIG_KEYS.legacyLlmConfig, null),
 					readConfig(CONFIG_KEYS.legacyAutoSummarizeOnFinish, config.defaultAutoSummarizeOnFinish),
-				),
-			[],
-		),
+				)
+				return normalizeAiSettings(typeof next === 'function' ? next(current) : next)
+			})
+		},
+		[persistAi],
 	)
 	useEffect(() => {
-		// Once, at boot: writes the migrated shape so the file carries it from now on.
-		if (readConfig(CONFIG_KEYS.ai, null) === null && readConfig(CONFIG_KEYS.legacyLlmConfig, null) !== null) setAi(ai)
-	}, [ai, setAi])
+		if (!configValuesEqual(storedAi, ai)) persistAi(ai)
+	}, [ai, storedAi, persistAi])
 	const [ytDlpVersion, setYtDlpVersion] = usePersisted<string | null>(CONFIG_KEYS.ytDlpVersion, null)
 	const [shouldCheckYtDlpVersion, setShouldCheckYtDlpVersion] = usePersisted<boolean>(CONFIG_KEYS.shouldCheckYtDlpVersion, true)
 	const [ytDlpLastUpdateCheck, setYtDlpLastUpdateCheck] = usePersisted<number>(CONFIG_KEYS.ytDlpLastUpdateCheck, 0)
@@ -281,6 +306,7 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	const [saveTranscripts, setSaveTranscripts] = usePersisted<boolean>(CONFIG_KEYS.saveTranscripts, true)
 	const [meetingDetectionEnabled, setMeetingDetectionEnabled] = usePersisted<boolean>(CONFIG_KEYS.meetingDetectionEnabled, false)
 	const [autoTranscribeAfterRecording, setAutoTranscribeAfterRecording] = usePersisted<boolean>(CONFIG_KEYS.autoTranscribeAfterRecording, false)
+	const [realtimeTranscriptionEnabled, setRealtimeTranscriptionEnabled] = usePersisted<boolean>(CONFIG_KEYS.realtimeTranscriptionEnabled, false)
 
 	const [analyticsEnabled, setAnalyticsEnabledLocal] = useState(true)
 
@@ -380,6 +406,8 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	}, [language, setLanguage])
 
 	function resetOptions() {
+		setCloudConcurrency(3)
+		setSubtitlePolicy('manual-first')
 		setSoundOnFinish(defaultOptions.soundOnFinish)
 		setFocusOnFinish(defaultOptions.focusOnFinish)
 		setModelOptions(defaultOptions.modelOptions)
@@ -388,6 +416,7 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 		setAi(DEFAULT_AI)
 		setMeetingDetectionEnabled(false)
 		setAutoTranscribeAfterRecording(false)
+		setRealtimeTranscriptionEnabled(false)
 		message(m.successAction())
 	}
 
@@ -398,6 +427,12 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 	}
 
 	const preference: Preference = {
+		transcriptionService,
+		setTranscriptionService,
+		cloudConcurrency,
+		setCloudConcurrency,
+		subtitlePolicy,
+		setSubtitlePolicy,
 		enableSubtitlesPreset,
 		ai,
 		setAi,
@@ -473,6 +508,8 @@ export function PreferenceProvider({ children }: { children: ReactNode }) {
 		setMeetingDetectionEnabled,
 		autoTranscribeAfterRecording,
 		setAutoTranscribeAfterRecording,
+		realtimeTranscriptionEnabled,
+		setRealtimeTranscriptionEnabled,
 	}
 
 	return <PreferenceContext.Provider value={preference}>{children}</PreferenceContext.Provider>

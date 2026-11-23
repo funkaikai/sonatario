@@ -68,6 +68,18 @@ function confirmPairing(pairingId: string, device = secondPhone) {
 }
 
 describe('saved phone connections', () => {
+	it('shows realtime prerequisites and saves the phone page separately from enabling connections', async () => {
+		mocks.invoke.mockResolvedValue({ ...status('code', [], false), pageUrl: null, realtimeReady: false })
+		openSettings()
+		expect(await screen.findByText('需要配置')).toBeTruthy()
+		fireEvent.change(screen.getByLabelText('HTTPS 网页地址'), { target: { value: 'https://phone.example.test/phone/' } })
+		mocks.invoke.mockResolvedValue({ ...status('code', [], false), pageUrl: 'https://phone.example.test/phone', realtimeReady: true })
+		fireEvent.click(screen.getByRole('button', { name: '保存网页地址' }))
+		await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('handoff_set_page_url', { pageUrl: 'https://phone.example.test/phone/' }))
+		expect(await screen.findByText('网页地址已保存，尚未验证页面能否访问。')).toBeTruthy()
+		expect(mocks.invoke).not.toHaveBeenCalledWith('handoff_start', undefined)
+	})
+
 	it('shows saved phones while phone recordings are off', async () => {
 		mocks.invoke.mockResolvedValue(status('current-code', [firstPhone, secondPhone], false))
 		openSettings()

@@ -1,4 +1,4 @@
-//! Keeping the machine awake while Vibe needs it.
+//! Keeping the machine awake while Sonatario needs it.
 //!
 //! This wraps the `keepawake` crate directly. We used to go through
 //! `tauri-plugin-keepawake`, which is a thin wrapper around the same crate but
@@ -82,9 +82,9 @@ impl KeepAwake {
                     match keepawake::Builder::default()
                         .display(flags.display)
                         .idle(flags.idle)
-                        .reason("Vibe is working")
-                        .app_name("Vibe")
-                        .app_reverse_domain("github.com.thewh1teagle.vibe")
+                        .reason("Sonatario is working")
+                        .app_name("Sonatario")
+                        .app_reverse_domain("com.funkaikai.vibe-qwen")
                         .create()
                     {
                         Ok(awake) => guard = Some(awake),

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronDown, Download, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles, X } from 'lucide-react'
+import { ChevronDown, Download, Images, NotebookPen, Pencil, PilcrowLeft, PilcrowRight, Plus, Search, Settings2, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -17,6 +17,11 @@ import { useTranscriptExport } from '../hooks/use-transcript-export'
 import TranscriptExportDialog from './transcript-export-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { useSession } from '../session'
+import { validReadingDraft } from '~/lib/ai/reading-draft'
+import { hasConfiguredAgent } from '~/lib/ai/config'
+import { ReadingDraftActions } from './reading-draft-view'
+import { useTranscriptionCancel } from '../hooks/use-transcription-cancel'
+import ReadingShareMenu from './reading-share-dialog'
 
 const TEXT_SIZES: { value: TranscriptTextSize; label: () => string }[] = [
 	{ value: 'sm', label: () => m.textSizeSmall() },
@@ -25,9 +30,11 @@ const TEXT_SIZES: { value: TranscriptTextSize; label: () => string }[] = [
 ]
 
 /** Reading controls for the transcript: type scale, timestamps, speaker labels. */
-function ViewOptions({ options }: { options: TranscriptViewOptions }) {
+function ViewOptions({ options, job, tab }: { options: TranscriptViewOptions; job: Job | null; tab: TranscriptTab }) {
 	// Direction belongs to the reading view too, even though it is stored with the other preferences.
 	const preference = usePreferenceProvider()
+	const showTimestampsOption = tab === 'transcript' && Boolean(job?.segments.length)
+	const showSpeakersOption = (tab === 'transcript' || tab === 'illustrated') && Boolean(job?.segments.some(({ speaker }) => Number.isInteger(speaker) && speaker! >= 0))
 
 	return (
 		<Popover>
@@ -85,14 +92,14 @@ function ViewOptions({ options }: { options: TranscriptViewOptions }) {
 						</div>
 					</div>
 
-					<div className="flex items-center justify-between gap-4">
+					{showTimestampsOption && <div className="flex items-center justify-between gap-4">
 						<span className="text-sm text-foreground">{m.showTimestamps()}</span>
-						<Switch checked={options.showTimestamps} onCheckedChange={options.setShowTimestamps} />
-					</div>
-					<div className="flex items-center justify-between gap-4">
+						<Switch aria-label={m.showTimestamps()} checked={options.showTimestamps} onCheckedChange={options.setShowTimestamps} />
+					</div>}
+					{showSpeakersOption && <div className="flex items-center justify-between gap-4">
 						<span className="text-sm text-foreground">{m.showSpeakers()}</span>
-						<Switch checked={options.showSpeakers} onCheckedChange={options.setShowSpeakers} />
-					</div>
+						<Switch aria-label={m.showSpeakers()} checked={options.showSpeakers} onCheckedChange={options.setShowSpeakers} />
+					</div>}
 				</div>
 			</PopoverContent>
 		</Popover>
@@ -217,7 +224,8 @@ export default function TranscriptToolbar({
 	tab: TranscriptTab
 	setTab: (tab: TranscriptTab) => void
 }) {
-	const { queue, startNew } = useSession()
+	const { queue, startNew, busy, inputBusy, proofreading } = useSession()
+	const cancellation = useTranscriptionCancel(queue)
 	const preference = usePreferenceProvider()
 	const [exportOpen, setExportOpen] = useState(false)
 	const autoExport = preference.autoExport
@@ -228,11 +236,14 @@ export default function TranscriptToolbar({
 	const [exportDirection, setExportDirection] = useState(preference.textAreaDirection)
 	const [searching, setSearching] = useState(false)
 	const searchRef = useRef<HTMLInputElement>(null)
+	const hasReading = Boolean(job && validReadingDraft(job.readingDraft, job.segments, job.speakerNames))
+	const showSourceShortcut = tab === 'note' && !hasReading && !hasConfiguredAgent(preference.ai?.connection) && !proofreading?.pending[job?.id ?? '']
 	const exporter = useTranscriptExport({
 		enabled: exportOpen,
 		direction: exportDirection,
 		segments: job?.segments ?? [],
 		summary: job?.summary,
+		readingDraft: hasReading ? job?.readingDraft?.text : undefined,
 		file: job ? { name: job.name, path: job.path } : null,
 		format: exportOptions.format,
 		content: exportOptions.content,
@@ -256,7 +267,8 @@ export default function TranscriptToolbar({
 	function openExport() {
 		// The dialog reopens on the choices it was left with; only a saved choice that this
 		// transcript cannot honour — a summary it does not have — is corrected.
-		if (!job?.summary && exportOptions.content !== 'transcript') updateExport({ content: 'transcript' })
+		if (tab === 'reading' && hasReading) updateExport({ content: 'reading', ...(['srt', 'vtt'].includes(exportOptions.format) ? { format: 'normal' } : {}) })
+		else if ((exportOptions.content === 'reading' && !hasReading) || ((exportOptions.content === 'summary' || exportOptions.content === 'both') && !job?.summary)) updateExport({ content: 'transcript' })
 		setExportOpen(true)
 	}
 
@@ -274,7 +286,7 @@ export default function TranscriptToolbar({
 
 	return (
 		<>
-			<div className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-1 border-b border-border bg-background/85 px-4 backdrop-blur-md">
+			<div className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-background/85 px-4 backdrop-blur-md">
 				<AnimatePresence initial={false} mode="wait">
 					{searching ? (
 						<motion.div
@@ -293,12 +305,13 @@ export default function TranscriptToolbar({
 								autoCapitalize="none"
 								spellCheck={false}
 								value={query}
+								aria-label={m.searchTranscript()}
 								onChange={(event) => setQuery(event.target.value)}
 								onKeyDown={(event) => event.key === 'Escape' && closeSearch()}
 								placeholder={m.searchTranscript()}
 								className="h-9 w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
 							/>
-							<Button variant="ghost" size="iconSm" onClick={closeSearch} className="rounded-full">
+							<Button variant="ghost" size="iconSm" aria-label="关闭搜索" onClick={closeSearch} className="rounded-full">
 								<X className="h-4 w-4" />
 							</Button>
 						</motion.div>
@@ -309,8 +322,8 @@ export default function TranscriptToolbar({
 							animate={{ opacity: 1, y: 0 }}
 							exit={{ opacity: 0, y: -4 }}
 							transition={{ duration: 0.15, ease: 'easeOut' }}
-							className="flex w-full items-center gap-1">
-							{queue.jobs.length > 1 ? (
+							className="flex w-full min-w-max items-center gap-1">
+							{tab !== 'illustrated' && (queue.jobs.length > 1 ? (
 								/* A batch: the same word, with everything that writes files behind it. */
 								<DropdownMenu>
 									<DropdownMenuTrigger asChild>
@@ -350,33 +363,49 @@ export default function TranscriptToolbar({
 									<Download className="h-3.5 w-3.5" />
 									{m.exportDialogTitle()}
 								</Button>
-							)}
+							))}
 
 							<Button
 								variant="ghost"
 								size="sm"
 								onClick={() => setSearching(true)}
+								aria-label={m.searchTranscript()}
 								disabled={!hasText}
 								className="rounded-full px-3 text-[13px] font-medium">
 								<Search className="h-3.5 w-3.5" />
 							</Button>
 
+							{job?.status === 'done' && (hasText || job.note) && <Button variant="ghost" size="sm"
+								aria-pressed={tab === 'note'} onClick={() => setTab('note')}
+								className={cn('rounded-full px-3 text-[13px] font-medium', tab === 'note' && 'bg-muted')}>
+								<NotebookPen className="h-3.5 w-3.5" />笔记
+							</Button>}
+							{showSourceShortcut && <Button variant="ghost" size="sm" onClick={() => setTab('transcript')} className="rounded-full px-2.5 text-xs">原始转录</Button>}
 							<SummaryMenu job={job} tab={tab} setTab={setTab} />
+							{job && <ReadingDraftActions job={job} tab={tab} setTab={setTab} />}
+							{job?.status === 'done' && hasText && <Button variant="ghost" size="sm"
+								aria-pressed={tab === 'illustrated'} onClick={() => setTab(tab === 'illustrated' ? 'transcript' : 'illustrated')}
+								className={cn('rounded-full px-3 text-[13px] font-medium', tab === 'illustrated' && 'bg-muted')}>
+								<Images className="h-3.5 w-3.5" />{tab === 'illustrated' ? '返回原始转录' : '图文笔记'}
+							</Button>}
 
-							<ViewOptions options={options} />
+							<ViewOptions options={options} job={job} tab={tab} />
+							{job && tab === 'reading' && job.status === 'done' && hasReading && !proofreading.pending[job.id] && (
+								<ReadingShareMenu key={`${job.id}:${job.readingDraft!.source}`} job={job} />
+							)}
 
 							<div className="ms-auto flex items-center gap-1">
-								{queue.running && (
+								{job && (job.status === 'running' || job.status === 'queued') && (
 									<Button
 										variant="ghost"
 										size="sm"
-										onClick={queue.cancelAll}
-										disabled={queue.isAborting}
+										disabled={job.cancelling}
+										onClick={() => cancellation.requestCancel(job.id)}
 										className={cn('rounded-full px-3 text-[13px] font-medium text-muted-foreground hover:text-destructive')}>
-										{queue.isAborting ? m.aborting() : m.cancel()}
+										{job.cancelling ? m.aborting() : m.cancel()}
 									</Button>
 								)}
-								<Button variant="ghost" size="sm" onClick={startNew} className="rounded-full px-3 text-[13px] font-medium">
+								<Button variant="ghost" size="sm" onClick={startNew} disabled={inputBusy ?? busy} className="rounded-full px-3 text-[13px] font-medium">
 									<Plus className="h-3.5 w-3.5" />
 									{m.newSession()}
 								</Button>
@@ -385,6 +414,7 @@ export default function TranscriptToolbar({
 					)}
 				</AnimatePresence>
 			</div>
+			{cancellation.dialog}
 			<TranscriptExportDialog
 				open={exportOpen}
 				onOpenChange={setExportOpen}
@@ -393,6 +423,7 @@ export default function TranscriptToolbar({
 				content={exportOptions.content}
 				onContentChange={(content) => updateExport({ content })}
 				hasSummary={Boolean(job?.summary)}
+				hasReading={hasReading}
 				showTimestamps={exportOptions.showTimestamps}
 				onShowTimestampsChange={(showTimestamps) => updateExport({ showTimestamps })}
 				showSpeakers={exportOptions.showSpeakers}

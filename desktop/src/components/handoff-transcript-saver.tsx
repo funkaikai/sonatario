@@ -6,6 +6,7 @@ import { autoProjectName } from '~/lib/project-name'
 import type { Segment } from '~/lib/transcript'
 import { notifyTranscriptsChanged, saveTranscript } from '~/lib/transcripts-store'
 import { usePreferenceProvider } from '~/providers/preference'
+import { parseTranscriptionSource } from '~/lib/transcription-source'
 
 /**
  * Phone handoff transcripts land in Recents.
@@ -31,6 +32,7 @@ interface HandoffActivity {
 	modelPath?: string | null
 	model_path?: string | null
 	name?: string | null
+	transcriptionSource?: unknown
 }
 
 function isSegment(value: unknown): value is Segment {
@@ -84,6 +86,7 @@ export default function HandoffTranscriptSaver() {
 				segments,
 				language: payload.language ?? undefined,
 				modelPath: payload.modelPath ?? payload.model_path ?? null,
+				transcriptionSource: parseTranscriptionSource(payload.transcriptionSource),
 			}).then((savedTranscript) => {
 				if (!savedTranscript) {
 					// Let it be retried if the same recording is announced again.

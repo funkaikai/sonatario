@@ -5,6 +5,7 @@ let enabled = false
 let generation = 0
 let devices: { id: string; name: string; pairedAt: string }[] = []
 const endpointId = '0'.repeat(64)
+let pageUrl = ''
 
 function status() {
 	return {
@@ -13,6 +14,8 @@ function status() {
 		pairingId: enabled ? `demo-${generation}` : null,
 		pairingUrl: enabled ? `https://phone.example.invalid/#${endpointId}:${String(generation).padStart(32, '0')}` : null,
 		devices: [...devices],
+		pageUrl: pageUrl || null,
+		realtimeReady: true,
 	}
 }
 
@@ -28,6 +31,10 @@ export function pairMockPhone(name = 'iPhone') {
 
 export const handoffHandlers = {
 	handoff_status: status,
+	handoff_set_page_url: ({ pageUrl: value }: Record<string, unknown>) => {
+		pageUrl = String(value ?? '')
+		return status()
+	},
 	handoff_start: () => {
 		enabled = true
 		return status()

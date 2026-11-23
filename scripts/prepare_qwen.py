@@ -65,7 +65,7 @@ def extract_sources(archive: Path, destination: Path) -> None:
 def download_archive(destination: Path, proxy: str | None) -> None:
     handlers = [urllib.request.ProxyHandler({"https": proxy, "http": proxy})] if proxy else []
     opener = urllib.request.build_opener(*handlers)
-    request = urllib.request.Request(SOURCE_URL, headers={"User-Agent": "vibe-qwen-build/1"})
+    request = urllib.request.Request(SOURCE_URL, headers={"User-Agent": "sonatario-qwen-build/1"})
     with opener.open(request, timeout=60) as response, destination.open("xb") as target:
         downloaded = 0
         while block := response.read(1024 * 1024):

@@ -1,30 +1,46 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_AI, type AiConnection } from './ai/config'
-import { extractMediaUrls, MEDIA_INPUT_MAX_LENGTH, MEDIA_INPUT_TIMEOUT_MS, mediaPlatform, parseMediaInputResponse, resolveMediaInput } from './media-input'
+import {
+	extractMediaUrls,
+	hasMediaLink,
+	MEDIA_INPUT_MAX_LENGTH,
+	MEDIA_INPUT_TIMEOUT_MS,
+	mediaPlatform,
+	parseMediaInputResponse,
+	resolveMediaInput,
+} from './media-input'
 
-const fetchMock = vi.fn()
-vi.mock('@tauri-apps/plugin-http', () => ({ fetch: (...args: unknown[]) => fetchMock(...args) }))
+const invokeMock = vi.fn()
+vi.mock('@tauri-apps/api/core', () => ({
+	invoke: (...args: unknown[]) => invokeMock(...args),
+	Channel: class {
+		onmessage = () => {}
+	},
+}))
 
-const connection: AiConnection = {
-	...DEFAULT_AI.connection,
-	platform: 'openai',
-	openaiBaseUrl: 'https://api.deepseek.com',
-	openaiApiKey: 'test-placeholder-key',
-	model: 'deepseek-flash',
-}
+const connection: AiConnection = structuredClone(DEFAULT_AI.connection)
+connection.agent = 'claude'
+connection.agents.claude.executable = '/configured/claude'
 const douyin = 'https://v.douyin.com/abc/'
 const youtube = 'https://youtu.be/xyz'
 const resultFor = (urls: string[]) => JSON.stringify({ links: urls.map((url) => ({ url, platform: mediaPlatform(url) })) })
 function respond(reply: string) {
-	fetchMock.mockResolvedValue({ ok: true, json: async () => ({ choices: [{ message: { content: reply } }] }) })
+	invokeMock.mockResolvedValue(reply)
 }
 
 afterEach(() => {
-	fetchMock.mockReset()
+	invokeMock.mockReset()
 	vi.useRealTimers()
 })
 
 describe('extractMediaUrls', () => {
+	it('routes ordinary questions separately while keeping malformed or unsafe HTTP links on the validation path', () => {
+		expect(hasMediaLink('你是谁？')).toBe(false)
+		expect(hasMediaLink('解释一下 HTTPS 协议')).toBe(false)
+		expect(hasMediaLink('看看 HTTPS://example.com/video.mp4')).toBe(true)
+		expect(hasMediaLink('http://localhost/test')).toBe(true)
+		expect(hasMediaLink('https://')).toBe(true)
+	})
 	it('extracts a full Douyin share, strips surrounding punctuation and preserves first encounter order', () => {
 		expect(extractMediaUrls(`5.28 打开抖音看看【例子】 ${douyin}。复制此链接，打开抖音！\n(${youtube}) ${douyin}`)).toEqual([douyin, youtube])
 	})
@@ -109,44 +125,75 @@ describe('parseMediaInputResponse', () => {
 })
 
 describe('resolveMediaInput', () => {
-	it('calls the online model even for one direct media URL and sends only input text data', async () => {
+	it('calls the selected CLI even for a direct media URL and sends only input text data', async () => {
 		const url = 'https://media.example.com/audio.mp3'
 		respond(resultFor([url]))
 		expect(await resolveMediaInput(`帮我转写 ${url}`, connection)).toEqual([{ url, platform: 'direct' }])
-		expect(fetchMock).toHaveBeenCalledOnce()
-		const [endpoint, options] = fetchMock.mock.calls[0]
-		expect(endpoint).toBe('https://api.deepseek.com/chat/completions')
-		expect(options.headers.Authorization).toBe('Bearer test-placeholder-key')
-		const body = JSON.parse(options.body)
-		expect(body.model).toBe('deepseek-flash')
-		expect(body.messages[0].content).toContain('帮我转写')
-		expect(body.messages[0].content).not.toContain('test-placeholder-key')
-		expect(options.signal).toBeInstanceOf(AbortSignal)
+		expect(invokeMock).toHaveBeenCalledOnce()
+		const [command, { request }] = invokeMock.mock.calls[0]
+		expect(command).toBe('execute_agent')
+		expect(request.agent).toBe('claude')
+		expect(request.prompt).toContain('帮我转写')
+		expect(request.prompt).toContain(JSON.stringify({ text: `帮我转写 ${url}`, urls: [url] }))
+		expect(request).not.toHaveProperty('apiKey')
 	})
 
-	it('never calls a local/unsupported model or an unconfigured API', async () => {
-		await expect(resolveMediaInput(douyin, { ...connection, platform: 'ollama' })).rejects.toMatchObject({ code: 'configuration' })
-		await expect(resolveMediaInput(douyin, { ...connection, openaiApiKey: '' })).rejects.toMatchObject({ code: 'configuration' })
-		await expect(resolveMediaInput(douyin, { ...connection, openaiBaseUrl: 'https://user:key@example.com/v1' })).rejects.toMatchObject({
-			code: 'configuration',
-		})
-		expect(fetchMock).not.toHaveBeenCalled()
+	it.each([null, 'codex', 'claude'] as const)('extracts validated share links locally for unconfigured %s without invoking a CLI', async (agent) => {
+		const unconfigured = { ...structuredClone(DEFAULT_AI.connection), agent }
+		const direct = 'https://media.example.com/audio.mp3?x=1#t=10'
+		await expect(resolveMediaInput(`分享（${youtube}） ${douyin} ${youtube} ${direct}`, unconfigured)).resolves.toEqual([
+			{ url: youtube, platform: 'youtube' },
+			{ url: douyin, platform: 'douyin' },
+			{ url: direct, platform: 'direct' },
+		])
+		expect(invokeMock).not.toHaveBeenCalled()
+	})
+
+	it('does not use another configured agent when the preferred one has not been configured', async () => {
+		const unconfigured = structuredClone(DEFAULT_AI.connection)
+		unconfigured.agents.claude.executable = '/configured/claude'
+		await expect(resolveMediaInput(youtube, unconfigured)).resolves.toEqual([{ url: youtube, platform: 'youtube' }])
+		expect(invokeMock).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		'http://127.1/media.mp3', 'http://192.168.1.1/media', 'https://user:password@example.com/media.mp4',
+		'https://', 'file:///Users/example/audio.mp3', 'ordinary text',
+		'x'.repeat(MEDIA_INPUT_MAX_LENGTH + 1),
+		Array.from({ length: 21 }, (_, i) => `https://youtu.be/${i}`).join('\n'),
+	])('rejects invalid input before any unconfigured CLI request (%#)', async (input) => {
+		await expect(resolveMediaInput(input, DEFAULT_AI.connection)).rejects.toMatchObject({ code: 'input' })
+		expect(invokeMock).not.toHaveBeenCalled()
+	})
+
+	it('honors prior cancellation without a configured CLI', async () => {
+		await expect(resolveMediaInput(youtube, DEFAULT_AI.connection, AbortSignal.abort())).rejects.toMatchObject({ code: 'cancelled' })
+		expect(invokeMock).not.toHaveBeenCalled()
+	})
+
+	it('rejects invalid selected CLI configuration without choosing another provider', async () => {
+		await expect(
+			resolveMediaInput(douyin, { ...connection, agents: { ...connection.agents, claude: { executable: 'bad\0path', model: '' } } }),
+		).rejects.toMatchObject({ code: 'configuration' })
+		expect(invokeMock).not.toHaveBeenCalled()
 	})
 
 	it('does not send a request for text with no valid link', async () => {
 		await expect(resolveMediaInput('这段话不包含链接', connection)).rejects.toMatchObject({ code: 'input' })
-		expect(fetchMock).not.toHaveBeenCalled()
+		expect(invokeMock).not.toHaveBeenCalled()
 	})
 
 	it.each([
-		[401, '鉴权失败'],
-		[403, '鉴权失败'],
-		[429, '受限'],
-		[500, '调用失败'],
-	])('returns a safe Chinese error for HTTP %d without falling back', async (status, message) => {
-		fetchMock.mockResolvedValue({ ok: false, status, statusText: 'Error', text: async () => 'private-response-with-a-secret-key' })
-		await expect(resolveMediaInput(douyin, connection)).rejects.toThrow(message)
-		expect(fetchMock).toHaveBeenCalledOnce()
+		['auth_required', '登录'],
+		['permission_denied', '权限'],
+		['execution_failed', '调用失败'],
+		['incompatible', '版本'],
+	])('returns a safe Chinese error for %s without falling back', async (code, message) => {
+		invokeMock.mockRejectedValue({ code, message: 'private-response-with-a-secret-key' })
+		const result = resolveMediaInput(douyin, connection)
+		await expect(result).rejects.toThrow(message)
+		await expect(result).rejects.not.toThrow('secret-key')
+		expect(invokeMock).toHaveBeenCalledOnce()
 	})
 
 	it('rejects an invalid successful response', async () => {
@@ -154,30 +201,30 @@ describe('resolveMediaInput', () => {
 		await expect(resolveMediaInput(douyin, connection)).rejects.toMatchObject({ code: 'response' })
 	})
 
-	it('cancels immediately even when the HTTP adapter does not settle', async () => {
-		fetchMock.mockImplementation(() => new Promise(() => {}))
+	it('cancels immediately even when native execution does not settle', async () => {
+		invokeMock.mockImplementation((name) => (name === 'execute_agent' ? new Promise(() => {}) : Promise.resolve()))
 		const controller = new AbortController()
 		const result = resolveMediaInput(douyin, connection, controller.signal)
 		const assertion = expect(result).rejects.toMatchObject({ code: 'cancelled' })
 		controller.abort()
 		await assertion
-		expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true)
+		expect(invokeMock.mock.calls.map(([name]) => name)).toEqual(['execute_agent', 'cancel_agent'])
 	})
 
 	it('does not call the adapter for an already cancelled task', async () => {
 		const controller = new AbortController()
 		controller.abort()
 		await expect(resolveMediaInput(douyin, connection, controller.signal)).rejects.toMatchObject({ code: 'cancelled' })
-		expect(fetchMock).not.toHaveBeenCalled()
+		expect(invokeMock).not.toHaveBeenCalled()
 	})
 
-	it('bounds an unresponsive API request with a timeout', async () => {
+	it('bounds an unresponsive CLI request with a timeout and cancels the native process', async () => {
 		vi.useFakeTimers()
-		fetchMock.mockImplementation(() => new Promise(() => {}))
+		invokeMock.mockImplementation((name) => (name === 'execute_agent' ? new Promise(() => {}) : Promise.resolve()))
 		const result = resolveMediaInput(douyin, connection)
 		const assertion = expect(result).rejects.toThrow('超时')
 		await vi.advanceTimersByTimeAsync(MEDIA_INPUT_TIMEOUT_MS)
 		await assertion
-		expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true)
+		expect(invokeMock.mock.calls[1][0]).toBe('cancel_agent')
 	})
 })

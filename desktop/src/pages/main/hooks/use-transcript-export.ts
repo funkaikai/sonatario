@@ -10,7 +10,7 @@ import { openPath } from '~/lib/app'
 import { toDocx } from '~/lib/docx'
 import { projectExportFilename } from '~/lib/project-name'
 import { transcriptToPdf } from '~/lib/pdf/transcript-pdf'
-import { serializeTranscriptExport, type TranscriptExportContent, type TranscriptExportOptions } from '~/lib/transcript-export'
+import { readingDraftParagraphs, serializeTranscriptExport, type TranscriptExportContent, type TranscriptExportOptions } from '~/lib/transcript-export'
 import type { Segment, SpeakerNames } from '~/lib/transcript'
 import type { NamedPath } from '~/lib/types'
 import { usePreferenceProvider } from '~/providers/preference'
@@ -21,6 +21,7 @@ interface UseTranscriptExportOptions {
 	direction?: 'rtl' | 'ltr'
 	segments: Segment[]
 	summary?: string
+	readingDraft?: string
 	file: NamedPath | null
 	format: TextFormat
 	content: TranscriptExportContent
@@ -34,6 +35,7 @@ export function useTranscriptExport({
 	direction,
 	segments,
 	summary,
+	readingDraft,
 	file,
 	format,
 	content,
@@ -46,6 +48,7 @@ export function useTranscriptExport({
 	const serializerOptions = useMemo<TranscriptExportOptions>(
 		() => ({
 			content,
+			readingDraft,
 			showTimestamps,
 			showSpeakers,
 			speakerLabel,
@@ -56,6 +59,7 @@ export function useTranscriptExport({
 		}),
 		[
 			content,
+			readingDraft,
 			direction,
 			file?.name,
 			preference.exportOptions.theme,
@@ -66,9 +70,10 @@ export function useTranscriptExport({
 			speakerNames,
 		],
 	)
+	const supported = content !== 'reading' || (format !== 'srt' && format !== 'vtt')
 	const preview = useMemo(
-		() => (enabled ? serializeTranscriptExport(format, segments, summary, serializerOptions) : ''),
-		[enabled, format, segments, serializerOptions, summary],
+		() => (enabled && supported ? serializeTranscriptExport(format, segments, summary, serializerOptions) : ''),
+		[enabled, supported, format, segments, serializerOptions, summary],
 	)
 	const renderedPreview = useMemo(
 		() =>
@@ -84,7 +89,12 @@ export function useTranscriptExport({
 	}, [preview])
 
 	const save = useCallback(async () => {
-		if (!file || (segments.length === 0 && !summary)) return false
+		if (!file || !supported || (content === 'reading' ? !readingDraft?.trim() : segments.length === 0 && !summary)) return false
+		const documentSegments = content === 'reading' ? readingDraftParagraphs(readingDraft ?? '') : segments
+		const documentOptions: TranscriptExportOptions = content === 'reading'
+			? { ...serializerOptions, content: 'transcript', showTimestamps: false, showSpeakers: false }
+			: serializerOptions
+		const documentSummary = content === 'reading' ? '' : summary ?? ''
 		const extension = formatExtensions[format].slice(1)
 		const suggestedName = projectExportFilename(file.name, extension)
 		let defaultDirectory = await dirname(file.path)
@@ -102,19 +112,19 @@ export function useTranscriptExport({
 		if (!target) return false
 
 		if (format === 'pdf') {
-			const bytes = await transcriptToPdf(segments, summary ?? '', serializerOptions, {
-				transcript: m.exportTranscript(),
+			const bytes = await transcriptToPdf(documentSegments, documentSummary, documentOptions, {
+				transcript: content === 'reading' ? '阅读稿' : m.exportTranscript(),
 				summary: m.exportSummary(),
 			})
 			await fs.writeFile(target, bytes)
 		} else if (format === 'docx') {
-			const document = await toDocx(file.name, segments, serializerOptions.direction, speakerLabel, {
-				content,
-				showTimestamps,
-				showSpeakers,
+			const document = await toDocx(file.name, documentSegments, serializerOptions.direction, speakerLabel, {
+				content: documentOptions.content as 'transcript' | 'summary' | 'both',
+				showTimestamps: documentOptions.showTimestamps,
+				showSpeakers: documentOptions.showSpeakers,
 				speakerNames,
-				summary,
-				transcriptLabel: m.exportTranscript(),
+				summary: documentSummary,
+				transcriptLabel: content === 'reading' ? '阅读稿' : m.exportTranscript(),
 				summaryLabel: m.exportSummary(),
 			})
 			await fs.writeFile(target, new Uint8Array(await document.arrayBuffer()))
@@ -131,6 +141,8 @@ export function useTranscriptExport({
 		return true
 	}, [
 		content,
+		readingDraft,
+		supported,
 		file,
 		format,
 		preference.textAreaDirection,

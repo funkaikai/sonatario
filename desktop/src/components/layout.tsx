@@ -83,13 +83,17 @@ export function SidebarToggleButton() {
 
 interface LayoutProps {
 	children: ReactNode
+	/** Optional controls placed at the physical right of the titlebar. */
+	headerActions?: ReactNode
 	/** Full-height panel docked at the window's start edge (Claude-desktop style). */
 	sidebar?: ReactNode
-	/** Full-width bar docked at the very bottom of the window (player). */
+	/** Optional footer docked below the document workspace. */
 	bottomBar?: ReactNode
+	/** Hide the mounted reader while the footer takes the workspace. */
+	focusBottomBar?: boolean
 }
 
-export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
+export default function Layout({ children, sidebar, bottomBar, headerActions, focusBottomBar = false }: LayoutProps) {
 	const [settingsVisible, setSettingsVisible] = useState(false)
 	const [settingsScrollTo, setSettingsScrollTo] = useState<string | undefined>(undefined)
 	// Only the main page renders a Recents sidebar, so only it gets the toggle.
@@ -118,7 +122,7 @@ export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
 	}, [])
 
 	return (
-		<div className="flex h-screen min-h-0 flex-col overflow-hidden">
+		<div className={cn('flex h-screen min-h-0 flex-col overflow-hidden', showSidebarToggle && 'select-none [&_input]:select-text [&_textarea]:select-text [&_[contenteditable=true]]:select-text')}>
 			{/* Single toggle, fixed to the window so it never moves when the sidebar opens or closes. */}
 			{showSidebarToggle && (
 				// The window controls and the sidebar both live on the physical left, RTL included.
@@ -132,18 +136,19 @@ export default function Layout({ children, sidebar, bottomBar }: LayoutProps) {
 			<div className="flex min-h-0 flex-1" style={{ direction: 'ltr' }}>
 				{sidebar}
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background" style={{ direction: getTextDirection() }}>
-					<header data-tauri-drag-region className="flex h-14 shrink-0 items-center justify-end gap-4 pe-4"></header>
+					<header data-tauri-drag-region className="flex h-14 shrink-0 items-center justify-end gap-2 px-4" style={{ direction: 'ltr' }}>{headerActions}</header>
 					{/*
 					 * The main page owns its scrolling (transcript pane, file rail), so the shell must not
 					 * scroll too — otherwise the rails drift away under the reader. Other pages scroll here.
 					 * overflow-x-hidden: offscreen export copies must not turn into a sideways scroll (RTL).
 					 */}
-					<div className={cn('min-h-0 flex-1 overflow-x-hidden', showSidebarToggle ? 'overflow-y-hidden' : 'overflow-y-auto px-4 pb-4')}>
+					<div hidden={focusBottomBar} style={focusBottomBar ? { display: 'none' } : undefined}
+						className={cn('min-h-0 flex-1 overflow-x-hidden', showSidebarToggle ? 'overflow-y-hidden' : 'overflow-y-auto px-4 pb-4')}>
 						<PageTransition fill={showSidebarToggle}>
 							<div className="stagger-in h-full">{children}</div>
 						</PageTransition>
 					</div>
-					{/* The player fills only the content column; the sidebar stays full height beside it. */}
+					{/* The footer fills the workspace; the sidebar stays full height beside it. */}
 					{bottomBar}
 				</div>
 			</div>

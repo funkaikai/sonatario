@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Serve the *built* Vibe Phone PWA (`handoff/pwa/dist/`) over HTTP.
+"""Serve the *built* Sonatario Phone PWA (`handoff/pwa/dist/`) over HTTP.
 
 For development use Vite instead: `pnpm -C handoff/pwa dev` (port 8088). This script is
 for checking a production build without a bundler in the loop:

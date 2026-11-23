@@ -114,9 +114,12 @@ jobs:
                   version: v1.6.0
 
             - name: Build
-              run: chore website-build
+              run: |
+                chore website-build
+                cp website/dist/index.html website/dist/404.html
               env:
                 GH_TOKEN: ${{ github.token }}
+                VITE_BASE_PATH: /vibe/
 
             - name: Download phone PWA
               uses: actions/download-artifact@v5

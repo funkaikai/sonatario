@@ -9,6 +9,7 @@ import { openSettingsSection } from '~/lib/app'
 import { vadModelFilename } from '~/lib/config'
 import { getFriendlyModelName, isModelFileUsable, listInstalledModels, type InstalledModel, type ModelMetadata } from '~/lib/model'
 import { isQwenModelPath } from '~/lib/qwen'
+import { CLOUD_PROVIDER_LABELS, getCloudAsrSettings, isCloudProvider, type CloudProviderView } from '~/lib/cloud-asr'
 import { useSession } from '../session'
 
 function modelLabel(modelPath: string, names: Record<string, string>, name?: string) {
@@ -19,9 +20,11 @@ function modelLabel(modelPath: string, names: Record<string, string>, name?: str
 
 /** Uses the same persisted selection as settings; the queue loads weights on submission. */
 export default function MediaModelPicker({ onBusyChange }: { onBusyChange: (busy: boolean) => void }) {
-	const { preference, busy } = useSession()
+	const { preference, busy: sessionBusy, inputBusy } = useSession()
+	const busy = inputBusy ?? sessionBusy
 	const [open, setOpen] = useState(false)
 	const [models, setModels] = useState<InstalledModel[]>([])
+	const [cloudProviders, setCloudProviders] = useState<CloudProviderView[]>([])
 	const [loading, setLoading] = useState(false)
 	const [changing, setChanging] = useState(false)
 	const [error, setError] = useState<string | null>(null)
@@ -42,6 +45,7 @@ export default function MediaModelPicker({ onBusyChange }: { onBusyChange: (busy
 		let active = true
 		setLoading(true)
 		setError(null)
+		void getCloudAsrSettings().then((settings) => { if (active) setCloudProviders(Array.isArray(settings?.providers) ? settings.providers : []) }).catch(() => { if (active) setCloudProviders([]) })
 		listInstalledModels()
 			.then((installed) => {
 				if (active) setModels(installed)
@@ -60,6 +64,7 @@ export default function MediaModelPicker({ onBusyChange }: { onBusyChange: (busy
 	async function selectModel(model: InstalledModel) {
 		if (busyRef.current || changingRef.current || !model.valid) return
 		if (preference.modelPath === model.path) {
+			preference.setTranscriptionService?.('local')
 			setOpen(false)
 			return
 		}
@@ -79,6 +84,7 @@ export default function MediaModelPicker({ onBusyChange }: { onBusyChange: (busy
 			if (!mounted.current || busyRef.current) return
 			preference.setModelMetadata(metadata)
 			preference.setModelPath(model.path)
+			preference.setTranscriptionService?.('local')
 			setOpen(false)
 		} catch (cause) {
 			if (mounted.current) setError(cause instanceof Error ? cause.message : '无法选择此模型，请到模型管理中检查。')
@@ -102,11 +108,28 @@ export default function MediaModelPicker({ onBusyChange }: { onBusyChange: (busy
 					aria-label="选择语音识别模型"
 					className="h-9 min-w-0 max-w-[240px] rounded-full px-2.5 text-[12px] font-medium text-muted-foreground sm:text-[13px]">
 					{changing ? <Spinner className="h-3.5 w-3.5" /> : null}
-					<span className="truncate">{preference.modelPath ? modelLabel(preference.modelPath, preference.modelDisplayNames) : '选择语音模型'}</span>
+					<span className="truncate">{isCloudProvider(preference.transcriptionService) ? CLOUD_PROVIDER_LABELS[preference.transcriptionService] : preference.modelPath ? modelLabel(preference.modelPath, preference.modelDisplayNames) : '选择转录服务'}</span>
 					<ChevronDown className="h-3.5 w-3.5" />
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent align="end" className="w-80 rounded-2xl p-2">
+			<PopoverContent
+				align="end"
+				side="top"
+				sideOffset={8}
+				collisionPadding={12}
+				aria-label="转录服务"
+				className="max-h-[min(28rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl p-2">
+				<p className="px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground">云端文件转录</p>
+				{cloudProviders.map((entry) => (
+					<button key={entry.config.provider} type="button" disabled={busy || changing}
+						aria-pressed={preference.transcriptionService === entry.config.provider}
+						onClick={() => { if (entry.hasCredentials) preference.setTranscriptionService?.(entry.config.provider); else openSettingsSection('transcription'); setOpen(false) }}
+						className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-accent">
+						<span className="flex-1 text-sm">{CLOUD_PROVIDER_LABELS[entry.config.provider]}<span className="block text-xs text-muted-foreground">{entry.hasCredentials ? '云端识别 · 完成后展示全文' : '点击配置 API 凭据'}</span></span>
+						{preference.transcriptionService === entry.config.provider && <Check className="h-4 w-4" />}
+					</button>
+				))}
+				<Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => { setOpen(false); openSettingsSection('transcription') }}>配置云端转录</Button>
 				<p className="px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground">本地语音识别模型</p>
 				{loading ? (
 					<div className="flex items-center gap-2 px-3 py-4 text-sm text-muted-foreground">
@@ -114,13 +137,13 @@ export default function MediaModelPicker({ onBusyChange }: { onBusyChange: (busy
 						正在读取模型
 					</div>
 				) : (
-					<div className="max-h-64 overflow-y-auto">
+					<div>
 						{models.map((model) => (
 							<button
 								key={model.path}
 								type="button"
 								disabled={!model.valid || changing || busy}
-								aria-pressed={preference.modelPath === model.path}
+								aria-pressed={!isCloudProvider(preference.transcriptionService) && preference.modelPath === model.path}
 								onClick={() => void selectModel(model)}
 								className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-accent disabled:cursor-default disabled:opacity-45">
 								<span className="min-w-0 flex-1">
@@ -129,7 +152,7 @@ export default function MediaModelPicker({ onBusyChange }: { onBusyChange: (busy
 										{model.valid ? '已下载 · 本机转写' : '文件不可用，请在模型管理中修复'}
 									</span>
 								</span>
-								{preference.modelPath === model.path && <Check className="h-4 w-4 shrink-0" />}
+								{!isCloudProvider(preference.transcriptionService) && preference.modelPath === model.path && <Check className="h-4 w-4 shrink-0" />}
 							</button>
 						))}
 						{!models.length && <p className="px-3 py-4 text-sm text-muted-foreground">还没有可用模型，请先下载语音模型。</p>}

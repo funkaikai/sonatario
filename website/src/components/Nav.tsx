@@ -1,64 +1,53 @@
-import { m } from '../paraglide/messages.js'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Button } from '~/components/ui/button'
-import Logo from '~/icons/Logo'
-import type { Locale } from '../paraglide/runtime.js'
-import LanguageSelector from './LanguageSelector'
-import { requestDownloadWhenReady } from '~/lib/download-intent'
-import { Moon, Sun } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import { Menu, Moon, Sun, X } from 'lucide-react'
 
-interface NavProps {
-	locale: Locale
-	availableLocales: readonly Locale[]
-	onLocaleChange: (locale: Locale) => void
-}
-
-export default function Nav({ locale, availableLocales, onLocaleChange }: NavProps) {
-	const navigate = useNavigate()
+export default function Nav() {
+	const [open, setOpen] = useState(false)
+	const [dark, setDark] = useState(document.documentElement.classList.contains('dark'))
 	const location = useLocation()
-
-	function onDownloadClick(event: React.MouseEvent<HTMLAnchorElement>) {
-		event.preventDefault()
-		if (location.pathname !== '/') navigate('/')
-		requestDownloadWhenReady()
+	function toggleTheme() {
+		const next = !document.documentElement.classList.contains('dark')
+		document.documentElement.classList.toggle('dark', next)
+		document.documentElement.setAttribute('data-theme', next ? 'dark' : 'light')
+		setDark(next)
 	}
-
 	return (
-		<header className="sticky top-0 z-50 border-b border-border bg-background/80 backdrop-blur-xl">
-			<div className="site-container flex h-16 items-center gap-6">
-				<Link to="/" aria-label={m.home()} className="flex items-center gap-2.5 text-foreground transition-opacity hover:opacity-80">
-					<Logo className="size-7" />
-					<span className="text-[17px] font-semibold tracking-[-0.03em]">Vibe</span>
+		<header className="ph-nav">
+			<div className="ph-nav-inner site-container">
+				<Link to="/" className="ph-brand" onClick={() => setOpen(false)} aria-label="Sonatario 首页">
+					<span className="ph-wordmark">
+						<img className="ph-wordmark-light" src={`${import.meta.env.BASE_URL}sonatario-wordmark.svg`} alt="Sonatario" width="1648" height="233.361" />
+						<img className="ph-wordmark-dark" src={`${import.meta.env.BASE_URL}sonatario-wordmark-dark.svg`} alt="" aria-hidden="true" width="1648" height="233.361" />
+					</span>
 				</Link>
-
-				<nav className="hidden items-center sm:flex">
-					<Link to="/features" className="rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-						{m.features()}
-					</Link>
+				<nav className={`ph-nav-links ${open ? 'is-open' : ''}`} aria-label="主导航">
+					{[
+						['产品功能', 'features'],
+						['工作方式', 'workflow'],
+						['隐私', 'privacy'],
+						['常见问题', 'faq'],
+					].map(([label, id]) => (
+						<Link key={id} to={`/#${id}`} onClick={() => setOpen(false)}>
+							{label}
+						</Link>
+					))}
 				</nav>
-
-				<ul className="ms-auto flex items-center gap-4">
-					{import.meta.env.DEV && (
-						<button
-							type="button"
-							aria-label="Toggle theme (dev)"
-							onClick={() => document.documentElement.classList.toggle('dark')}
-							className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-							<Sun className="size-4 dark:hidden" />
-							<Moon className="hidden size-4 dark:block" />
-						</button>
-					)}
-					{import.meta.env.DEV && (
-						<LanguageSelector locale={locale} availableLocales={availableLocales} onLocaleChange={onLocaleChange} showDevBadge />
-					)}
-					<li>
-						<Button size="sm" asChild>
-							<a href="#download" onClick={onDownloadClick}>
-								{m.download()}
-							</a>
-						</Button>
-					</li>
-				</ul>
+				<div className="ph-nav-actions">
+					<button className="ph-icon-button ph-theme-toggle" onClick={toggleTheme} aria-label={dark ? '切换浅色主题' : '切换深色主题'}>
+						{dark ? <Sun size={17} /> : <Moon size={17} />}
+					</button>
+					<Link className="ph-nav-cta" to="/docs" aria-current={location.pathname === '/docs' ? 'page' : undefined} onClick={() => setOpen(false)}>
+						开始使用
+					</Link>
+					<button
+						className="ph-icon-button ph-menu-toggle"
+						aria-label={open ? '关闭导航' : '打开导航'}
+						aria-expanded={open}
+						onClick={() => setOpen(!open)}>
+						{open ? <X size={21} /> : <Menu size={21} />}
+					</button>
+				</div>
 			</div>
 		</header>
 	)

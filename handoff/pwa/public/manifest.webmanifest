@@ -1,7 +1,7 @@
 {
-	"name": "Vibe Phone",
-	"short_name": "Vibe",
-	"description": "Record on your phone, transcribe on your Vibe desktop.",
+	"name": "Sonatario Phone",
+	"short_name": "Sonatario",
+	"description": "Record on your phone, transcribe on your Sonatario desktop.",
 	"start_url": "./",
 	"scope": "./",
 	"id": "./",
@@ -11,19 +11,19 @@
 	"theme_color": "#ffffff",
 	"icons": [
 		{
-			"src": "./icons/icon-192.png",
+			"src": "./icons/icon-192.png?brand=black-b",
 			"sizes": "192x192",
 			"type": "image/png",
 			"purpose": "any"
 		},
 		{
-			"src": "./icons/icon-512.png",
+			"src": "./icons/icon-512.png?brand=black-b",
 			"sizes": "512x512",
 			"type": "image/png",
 			"purpose": "any"
 		},
 		{
-			"src": "./icons/icon-maskable-512.png",
+			"src": "./icons/icon-maskable-512.png?brand=black-b",
 			"sizes": "512x512",
 			"type": "image/png",
 			"purpose": "maskable"

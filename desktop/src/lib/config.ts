@@ -63,11 +63,6 @@ export const diarizeModelIntegrity: ModelIntegrity = {
 export const vadModelFilename = 'ggml-silero-v6.2.0.bin'
 export const vadModelUrl = 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin'
 
-export const llmApiKeyUrl = 'https://console.anthropic.com/settings/keys'
-export const llmDefaultMaxTokens = 8192 // https://docs.anthropic.com/en/docs/about-claude/models
-export const llmLimitsUrl = 'https://console.anthropic.com/settings/limits'
-export const llmCostUrl = 'https://console.anthropic.com/settings/cost'
-
 export const ytDlpAssetNames: Record<string, string> = {
 	'windows-x86_64': 'yt-dlp.exe',
 	'windows-aarch64': 'yt-dlp_arm64.exe',

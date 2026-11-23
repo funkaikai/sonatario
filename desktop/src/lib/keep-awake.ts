@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core'
 export const KEEP_AWAKE = {
 	transcribe: 'transcribe',
 	queue: 'queue',
+	illustrations: 'illustrations',
 	batch: 'batch',
 	record: 'record',
 	/** Held for as long as the app runs, when the user asks for it in settings. */

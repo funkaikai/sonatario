@@ -1,7 +1,7 @@
 import type { TextFormat } from '~/components/format-select'
 import { formatTimestamp, speakerName, type Segment, type SpeakerNames } from '~/lib/transcript'
 
-export type TranscriptExportContent = 'transcript' | 'summary' | 'both'
+export type TranscriptExportContent = 'transcript' | 'summary' | 'both' | 'reading'
 
 export interface TranscriptExportOptions {
 	content: TranscriptExportContent
@@ -13,14 +13,16 @@ export interface TranscriptExportOptions {
 	title: string
 	direction: 'rtl' | 'ltr'
 	theme?: 'dark' | 'light'
+	/** A separate, untimed reading draft; never substitutes the original subtitle segments. */
+	readingDraft?: string
 }
 
 export function includesTranscript(content: TranscriptExportContent) {
-	return content !== 'summary'
+	return content === 'transcript' || content === 'both'
 }
 
 export function includesSummary(content: TranscriptExportContent) {
-	return content !== 'transcript'
+	return content === 'summary' || content === 'both'
 }
 
 function timestamp(start: number, stop: number, decimalMarker = '.', alwaysIncludeHours = false) {
@@ -192,6 +194,7 @@ function serializeDocumentPreview(segments: Segment[], summary: string, options:
 }
 
 export function serializeTranscriptExport(format: TextFormat, segments: Segment[], summary: string | undefined, options: TranscriptExportOptions): string {
+	if (options.content === 'reading') return serializeReadingDraft(format, options)
 	const normalizedSummary = summary?.trim() ?? ''
 	switch (format) {
 		case 'md':
@@ -212,4 +215,21 @@ export function serializeTranscriptExport(format: TextFormat, segments: Segment[
 		case 'normal':
 			return serializeText(segments, normalizedSummary, options)
 	}
+}
+
+/** Paragraph adapters are only for document layout, with all timing and speaker metadata disabled. */
+export function readingDraftParagraphs(text: string): Segment[] {
+	return text.trim().split(/\r?\n\s*\r?\n/).map((paragraph) => paragraph.trim()).filter(Boolean).map((text) => ({ start: 0, stop: 0, text }))
+}
+
+function serializeReadingDraft(format: TextFormat, options: TranscriptExportOptions): string {
+	if (format === 'srt' || format === 'vtt') throw new Error('阅读稿没有字幕时间轴，请导出原始转录的 SRT/VTT。')
+	const text = options.readingDraft?.trim() ?? ''
+	if (format === 'json') {
+		return JSON.stringify({ direction: options.direction, ...(options.title.trim() ? { title: options.title.trim() } : {}), readingDraft: text }, null, 2)
+	}
+	if (format === 'csv') return ['content,text', ...readingDraftParagraphs(text).map((paragraph) => ['reading', paragraph.text].map(escapeCsv).join(','))].join('\n')
+	const documentOptions: TranscriptExportOptions = { ...options, content: 'transcript', showTimestamps: false, showSpeakers: false }
+	const result = serializeTranscriptExport(format, readingDraftParagraphs(text), undefined, documentOptions)
+	return format === 'html' ? result.replace('<section class="transcript">', '<section class="reading">') : result
 }

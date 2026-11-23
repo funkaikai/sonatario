@@ -1,263 +1,193 @@
-import { fetch } from '@tauri-apps/plugin-http'
-import { PLACEHOLDERS, type AiConnection } from './config'
+import { Channel, invoke } from '@tauri-apps/api/core'
+import { isAgentId, type AgentConfig, type AgentId, type AiConnection } from './config'
+import { MAX_PROMPT_BYTES, utf8Bytes } from './text'
 
-/** Output ceiling; the input side of the context is what is left after it and a margin. */
-const MAX_OUTPUT_TOKENS = 8_192
-const SAFETY_TOKENS = 1_024
-const BYTES_PER_TOKEN = 4
+export { chunkLines, countBodyPlaceholders, fillPrompt, inputBudgetBytes, outputTokens, utf8Bytes } from './text'
+
+export interface AgentStatus {
+	id: AgentId
+	available: boolean
+	compatible: boolean
+	executable: string | null
+	version: string | null
+	error: string | null
+}
+
+export interface AgentEvent {
+	type: 'text'
+	text: string
+}
 
 export interface AiClient {
-	/** The whole answer at once. */
 	ask(prompt: string, signal?: AbortSignal): Promise<string>
-	/** The answer as it arrives; resolves with the whole text. */
-	stream(prompt: string, onToken: (text: string) => void): Promise<string>
+	/** 由 CLI 提供文本增量或完整块，最终结果以命令完成为准。 */
+	stream(prompt: string, onToken: (text: string) => void, signal?: AbortSignal): Promise<string>
 }
 
-export function outputTokens(contextTokens: number) {
-	return Math.max(1, Math.min(MAX_OUTPUT_TOKENS, Math.floor(contextTokens / 4)))
+const ERROR_MESSAGES: Record<string, string> = {
+	not_selected: '请先在设置 → AI 中选择默认 CLI Agent。',
+	not_installed: '未检测到 CLI，请先安装或选择正确的可执行文件。',
+	invalid_path: 'CLI 路径无效，请重新选择可执行文件。',
+	incompatible: '当前 CLI 版本不支持所需的受限运行方式，请查看设置。',
+	auth_required: 'CLI 需要登录，请在终端完成登录后重试。',
+	permission_denied: 'CLI 拒绝了本次文本任务所需的权限，请检查 CLI 配置。',
+	spawn_failed: 'CLI 启动失败，请检查可执行文件与运行环境。',
+	execution_failed: 'CLI 调用失败，请检查登录状态、模型配置、账号额度与网络后重试。',
+	timeout: 'CLI 请求超时，请稍后重试。',
+	cancelled: '已取消 CLI 请求。',
+	output_limit: 'CLI 返回内容过长，已停止请求。',
+	protocol_error: 'CLI 返回格式无法识别，请检查版本后重试。',
+	empty_result: 'CLI 未返回有效文本，请重试。',
+	invalid_request: 'CLI 请求配置无效，请检查设置和输入。',
 }
 
-/** Bytes of prompt that fit beside the answer in this context. */
-export function inputBudgetBytes(contextTokens: number) {
-	return Math.max(1, contextTokens - outputTokens(contextTokens) - SAFETY_TOKENS) * BYTES_PER_TOKEN
-}
-
-export function utf8Bytes(value: string) {
-	let bytes = 0
-	for (const character of value) {
-		const code = character.codePointAt(0)!
-		bytes += code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4
+export class AgentError extends Error {
+	constructor(public readonly code: string) {
+		super(Object.prototype.hasOwnProperty.call(ERROR_MESSAGES, code) ? ERROR_MESSAGES[code] : ERROR_MESSAGES.execution_failed)
+		this.name = 'AgentError'
 	}
-	return bytes
 }
 
-/** Fill `{transcript}`, `{text}`, `{language}`, `{speakers}`; `%s` still works for old prompts. */
-export function fillPrompt(template: string, values: { transcript?: string; text?: string; language?: string; speakers?: string }) {
-	const body = values.transcript ?? values.text ?? ''
-	return template
-		.replace(/%s/g, body)
-		.split(PLACEHOLDERS.transcript)
-		.join(values.transcript ?? body)
-		.split(PLACEHOLDERS.text)
-		.join(values.text ?? body)
-		.split(PLACEHOLDERS.language)
-		.join(values.language ?? '')
-		.split(PLACEHOLDERS.speakers)
-		.join(values.speakers ?? '')
-}
-
-/**
- * Split a transcript's lines into pieces that each fit the context beside the prompt,
- * cutting only between lines. One piece when it all fits.
- */
-export function chunkLines(lines: string[], template: string, contextTokens: number): string[] {
-	const budget = inputBudgetBytes(contextTokens) - utf8Bytes(template)
-	const chunks: string[] = []
-	let current: string[] = []
-	let size = 0
-	for (const line of lines) {
-		const bytes = utf8Bytes(line) + 1
-		if (size + bytes > budget && current.length > 0) {
-			chunks.push(current.join('\n'))
-			current = []
-			size = 0
-		}
-		current.push(line)
-		size += bytes
-	}
-	if (current.length > 0) chunks.push(current.join('\n'))
-	return chunks.length > 0 ? chunks : ['']
-}
-
-/** Read an SSE or NDJSON body line by line. */
-async function readLines(response: Response, onLine: (line: string) => void) {
-	const reader = response.body?.getReader()
-	if (!reader) {
-		onLine(await response.text())
-		return
-	}
-	const decoder = new TextDecoder()
-	let buffer = ''
-	for (;;) {
-		const { value, done } = await reader.read()
-		if (done) break
-		buffer += decoder.decode(value, { stream: true })
-		let newline = buffer.indexOf('\n')
-		while (newline >= 0) {
-			onLine(buffer.slice(0, newline).replace(/\r$/, ''))
-			buffer = buffer.slice(newline + 1)
-			newline = buffer.indexOf('\n')
-		}
-	}
-	if (buffer) onLine(buffer)
-}
-
-async function failure(label: string, response: Response) {
-	let detail = ''
-	try {
-		const text = await response.text()
+/** 原生错误的自由文本不回显，防止异常 stderr、凭据或任务正文进入界面和日志。 */
+function nativeError(cause: unknown): AgentError {
+	if (cause instanceof AgentError) return cause
+	let value = cause
+	if (typeof value === 'string') {
 		try {
-			const json = JSON.parse(text)
-			detail = json?.error?.message ?? json?.error ?? text
+			value = JSON.parse(value)
 		} catch {
-			detail = text
+			return new AgentError('execution_failed')
 		}
-	} catch {
-		// no body
 	}
-	return new Error(`${label}: ${response.status} ${response.statusText}${detail ? ` · ${String(detail).slice(0, 300)}` : ''}`)
+	const code = value && typeof value === 'object' && 'code' in value ? value.code : null
+	return new AgentError(typeof code === 'string' && Object.prototype.hasOwnProperty.call(ERROR_MESSAGES, code) ? code : 'execution_failed')
 }
 
-class Ollama implements AiClient {
-	constructor(private connection: AiConnection) {}
-	private body(prompt: string, stream: boolean) {
-		return JSON.stringify({
-			model: this.connection.model,
-			prompt,
-			stream,
-			options: { num_ctx: this.connection.contextTokens, num_predict: outputTokens(this.connection.contextTokens) },
-		})
-	}
-	private headers() {
-		// Ollama checks Origin; the plugin's unsafe-headers feature lets us set it.
-		return { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' }
-	}
-	async ask(prompt: string, signal?: AbortSignal) {
-		const response = await fetch(`${this.connection.ollamaBaseUrl.replace(/\/+$/, '')}/api/generate`, {
-			method: 'POST',
-			headers: this.headers(),
-			body: this.body(prompt, false),
-			signal,
-		})
-		if (!response.ok) throw await failure('Ollama', response)
-		return (await response.json())?.response ?? ''
-	}
-	async stream(prompt: string, onToken: (text: string) => void) {
-		const response = await fetch(`${this.connection.ollamaBaseUrl.replace(/\/+$/, '')}/api/generate`, {
-			method: 'POST',
-			headers: this.headers(),
-			body: this.body(prompt, true),
-		})
-		if (!response.ok) throw await failure('Ollama', response)
-		let text = ''
-		await readLines(response, (line) => {
-			if (!line.trim()) return
-			try {
-				const piece = JSON.parse(line)?.response
-				if (piece) {
-					text += piece
-					onToken(piece)
-				}
-			} catch {
-				// a partial line; the next read completes it
-			}
-		})
-		return text
+export function validateConnection(connection: AiConnection): asserts connection is AiConnection & { agent: AgentId } {
+	if (!isAgentId(connection?.agent)) throw new AgentError('not_selected')
+	const config = connection.agents?.[connection.agent]
+	if (!config || typeof config.executable !== 'string' || typeof config.model !== 'string') throw new AgentError('invalid_request')
+	if (config.executable.length > 4096 || config.executable.includes('\0')) throw new AgentError('invalid_path')
+	if (config.model.length > 256 || /[\0\r\n]/.test(config.model)) throw new AgentError('invalid_request')
+}
+
+export async function detectAgents(configs: Record<AgentId, AgentConfig>): Promise<AgentStatus[]> {
+	try {
+		return await invoke<AgentStatus[]>('detect_agents', { configs })
+	} catch (cause) {
+		throw nativeError(cause)
 	}
 }
 
-class OpenAICompatible implements AiClient {
-	constructor(private connection: AiConnection) {}
-	private url() {
-		return `${(this.connection.openaiBaseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')}/chat/completions`
-	}
-	private headers() {
-		const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-		if (this.connection.openaiApiKey) headers.Authorization = `Bearer ${this.connection.openaiApiKey}`
-		return headers
-	}
-	private body(prompt: string, stream: boolean) {
-		return JSON.stringify({
-			model: this.connection.model,
-			max_tokens: outputTokens(this.connection.contextTokens),
-			stream,
-			messages: [{ role: 'user', content: prompt }],
-		})
-	}
-	async ask(prompt: string, signal?: AbortSignal) {
-		const response = await fetch(this.url(), { method: 'POST', headers: this.headers(), body: this.body(prompt, false), signal })
-		if (!response.ok) throw await failure('OpenAI', response)
-		return (await response.json()).choices?.[0]?.message?.content ?? ''
-	}
-	async stream(prompt: string, onToken: (text: string) => void) {
-		const response = await fetch(this.url(), { method: 'POST', headers: this.headers(), body: this.body(prompt, true) })
-		if (!response.ok) throw await failure('OpenAI', response)
-		let text = ''
-		await readLines(response, (line) => {
-			if (!line.startsWith('data:')) return
-			const data = line.slice(5).trim()
-			if (data === '[DONE]') return
-			try {
-				const piece = JSON.parse(data).choices?.[0]?.delta?.content
-				if (piece) {
-					text += piece
-					onToken(piece)
-				}
-			} catch {
-				// keep-alive or partial line
-			}
-		})
-		return text
-	}
-}
+const REQUEST_TIMEOUT_MS = 300_000
+const MAX_RESULT_BYTES = 2 * 1024 * 1024
 
-class Claude implements AiClient {
-	constructor(private connection: AiConnection) {}
-	private headers() {
-		return { Origin: '', Referer: '', 'X-API-Key': this.connection.claudeApiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' }
+class CliAgent implements AiClient {
+	private readonly connection: AiConnection
+
+	constructor(connection: AiConnection) {
+		// A submitted task keeps its selected CLI even if settings change while it is queued.
+		this.connection = structuredClone(connection)
 	}
-	private body(prompt: string, stream: boolean) {
-		return JSON.stringify({
-			model: this.connection.model,
-			max_tokens: outputTokens(this.connection.contextTokens),
-			stream,
-			messages: [{ role: 'user', content: prompt }],
+
+	ask(prompt: string, signal?: AbortSignal) {
+		return this.run(prompt, () => {}, signal)
+	}
+
+	stream(prompt: string, onToken: (text: string) => void, signal?: AbortSignal) {
+		return this.run(prompt, onToken, signal)
+	}
+
+	private async run(prompt: string, onToken: (text: string) => void, signal?: AbortSignal): Promise<string> {
+		if (signal?.aborted) throw new AgentError('cancelled')
+		validateConnection(this.connection)
+		if (typeof prompt !== 'string' || !prompt.trim() || utf8Bytes(prompt) > MAX_PROMPT_BYTES) {
+			throw new AgentError('invalid_request')
+		}
+		const { agent, agents } = this.connection
+		const { executable, model } = agents[agent]
+		const requestId = crypto.randomUUID()
+		const onEvent = new Channel<AgentEvent>()
+		let active = true
+		let submitted = false
+		let cancelSent = false
+		let received = 0
+		let rejectInterrupted!: (error: AgentError) => void
+		const interrupted = new Promise<never>((_, reject) => {
+			rejectInterrupted = reject
 		})
-	}
-	async ask(prompt: string, signal?: AbortSignal) {
-		const response = await fetch('https://api.anthropic.com/v1/messages', {
-			method: 'POST',
-			headers: this.headers(),
-			body: this.body(prompt, false),
-			signal,
-		})
-		if (!response.ok) throw await failure('Claude', response)
-		return (await response.json()).content?.[0]?.text ?? ''
-	}
-	async stream(prompt: string, onToken: (text: string) => void) {
-		const response = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: this.headers(), body: this.body(prompt, true) })
-		if (!response.ok) throw await failure('Claude', response)
-		let text = ''
-		await readLines(response, (line) => {
-			if (!line.startsWith('data:')) return
-			try {
-				const event = JSON.parse(line.slice(5).trim())
-				const piece = event?.type === 'content_block_delta' ? event.delta?.text : undefined
-				if (piece) {
-					text += piece
-					onToken(piece)
-				}
-			} catch {
-				// partial line
+		// IPC can fail synchronously during dispatch, before it joins the race below.
+		void interrupted.catch(() => {})
+		const cancel = () => {
+			if (submitted && !cancelSent) {
+				cancelSent = true
+				void invoke('cancel_agent', { requestId }).catch(() => {})
 			}
-		})
-		return text
+		}
+		const stop = (code: string) => {
+			if (!active) return
+			active = false
+			cancel()
+			rejectInterrupted(new AgentError(code))
+		}
+		const abort = () => stop('cancelled')
+		onEvent.onmessage = (event) => {
+			if (!active || signal?.aborted) return
+			if (!event || event.type !== 'text' || typeof event.text !== 'string') return stop('protocol_error')
+			received += utf8Bytes(event.text)
+			if (received > MAX_RESULT_BYTES) return stop('output_limit')
+			try {
+				onToken(event.text)
+			} catch {
+				stop('protocol_error')
+			}
+		}
+		signal?.addEventListener('abort', abort, { once: true })
+		const timer = setTimeout(() => stop('timeout'), REQUEST_TIMEOUT_MS)
+		try {
+			if (signal?.aborted) throw new AgentError('cancelled')
+			const execution = invoke<string>('execute_agent', {
+				request: { requestId, agent, executable: executable.trim(), model: model.trim(), prompt, timeoutMs: REQUEST_TIMEOUT_MS },
+				onEvent,
+			})
+			submitted = true
+			// Cancellation may occur synchronously while the IPC call is being dispatched.
+			if (!active || signal?.aborted) {
+				abort()
+				cancel()
+			}
+			const result = await Promise.race([execution, interrupted])
+			if (signal?.aborted) throw new AgentError('cancelled')
+			if (typeof result !== 'string') throw new AgentError('protocol_error')
+			if (utf8Bytes(result) > MAX_RESULT_BYTES) throw new AgentError('output_limit')
+			if (!result.trim()) throw new AgentError('empty_result')
+			return result
+		} catch (cause) {
+			throw nativeError(cause)
+		} finally {
+			active = false
+			clearTimeout(timer)
+			signal?.removeEventListener('abort', abort)
+			onEvent.onmessage = () => {}
+		}
 	}
 }
 
 export function createClient(connection: AiConnection): AiClient {
-	if (connection.platform === 'ollama') return new Ollama(connection)
-	if (connection.platform === 'openai') return new OpenAICompatible(connection)
-	return new Claude(connection)
+	return new CliAgent(connection)
 }
 
-/** One tiny round trip: how long it took, or the exact error, before anyone waits on a summary. */
-export async function testConnection(connection: AiConnection): Promise<{ ok: true; ms: number; reply: string } | { ok: false; error: string }> {
+/** 仅由用户主动触发；使用同一受限适配器发送固定短文本。 */
+export async function testConnection(
+	connection: AiConnection,
+	signal?: AbortSignal,
+): Promise<{ ok: true; ms: number; reply: string } | { ok: false; error: string }> {
 	const started = performance.now()
 	try {
-		const reply = await createClient(connection).ask('Reply with the single word OK.')
+		const reply = await createClient(connection).ask('Reply with the single word OK.', signal)
+		if (!/^OK[.!。！]?$/i.test(reply.trim())) throw new AgentError('protocol_error')
 		return { ok: true, ms: Math.round(performance.now() - started), reply: reply.trim().slice(0, 40) }
-	} catch (error) {
-		return { ok: false, error: String(error instanceof Error ? error.message : error) }
+	} catch (cause) {
+		return { ok: false, error: nativeError(cause).message }
 	}
 }

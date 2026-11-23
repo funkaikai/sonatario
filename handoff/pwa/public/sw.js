@@ -11,7 +11,8 @@
 // screen and survive a flaky network. It deliberately NEVER cache-firsts the
 // handoff wasm, which is rebuilt constantly during development.
 
-const CACHE = 'vibe-phone-v2'
+// Brand assets changed; refresh the shell without changing pairing credentials or IndexedDB.
+const CACHE = 'sonatario-phone-v6'
 
 /** Directory this worker was served from — `/` in dev, `/vibe/phone/` in production. */
 const BASE = new URL('./', self.location).href
@@ -19,7 +20,7 @@ const BASE = new URL('./', self.location).href
 const at = (path) => new URL(path, BASE).href
 
 // Hashed Vite assets are cached on demand; only the entry document is precached.
-const SHELL = [at('.'), at('index.html'), at('manifest.webmanifest'), at('icons/icon-192.png'), at('icons/icon-512.png'), at('icons/apple-touch-icon.png'), at('logo.svg')]
+const SHELL = [at('.'), at('index.html'), at('manifest.webmanifest?brand=black-b'), at('icons/icon-192.png?brand=black-b'), at('icons/icon-512.png?brand=black-b'), at('icons/apple-touch-icon.png?brand=black-b'), at('logo.svg?brand=black-b')]
 
 self.addEventListener('install', (event) => {
 	event.waitUntil(
@@ -48,7 +49,7 @@ self.addEventListener('fetch', (event) => {
 	if (url.origin !== self.location.origin) return
 
 	// Always network for the wasm bundle so a rebuild is picked up immediately.
-	if (url.pathname.includes('/wasm/') || url.pathname.endsWith('.wasm')) {
+	if (url.pathname.includes('/wasm/') || url.pathname.endsWith('.wasm') || url.pathname.endsWith('/pcm-worklet.js')) {
 		event.respondWith(fetch(req, { cache: 'no-store' }))
 		return
 	}

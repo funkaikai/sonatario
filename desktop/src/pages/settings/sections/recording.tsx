@@ -12,6 +12,8 @@ import { m } from '~/paraglide/messages.js'
 import { useRecordingShortcut } from '~/providers/recording-shortcut'
 import { usePreferenceProvider } from '~/providers/preference'
 import { SettingsGroup, SettingsRow } from './shared'
+import { openSettingsSection } from '~/lib/app'
+import { CloudProviderMark } from '~/components/cloud-provider-marks'
 
 type PermissionKind = 'microphone' | 'system_audio'
 
@@ -148,11 +150,24 @@ function MeetPermissionRow({ enabled }: { enabled: boolean }) {
 
 export function RecordingSection() {
 	const shortcut = useRecordingShortcut()
-	const { meetingDetectionEnabled, setMeetingDetectionEnabled, autoTranscribeAfterRecording, setAutoTranscribeAfterRecording } = usePreferenceProvider()
+	const { meetingDetectionEnabled, setMeetingDetectionEnabled, autoTranscribeAfterRecording, setAutoTranscribeAfterRecording,
+		realtimeTranscriptionEnabled, setRealtimeTranscriptionEnabled } = usePreferenceProvider()
 	const isMacOS = platform() === 'macos'
 
 	return (
 		<div className="space-y-6">
+			<SettingsGroup title="实时语音转录">
+				<SettingsRow label={<span className="flex items-center gap-2"><CloudProviderMark provider="aliyun" className="h-4 w-4" />阿里云百炼 · 边录边转</span>}
+					description="开启后，麦克风和所选系统声音会实时发送至百炼，停止录音后保存音频与文字。复用百炼 API Key，无需 OSS。" clampDescription={false}>
+					<Switch aria-label="阿里云百炼实时转录" checked={realtimeTranscriptionEnabled}
+						disabled={shortcut.isShortcutRecording || shortcut.realtime.starting || shortcut.realtime.finalizing || shortcut.realtime.stage === 'listening'}
+						onCheckedChange={setRealtimeTranscriptionEnabled} />
+				</SettingsRow>
+				<div className="space-y-2 px-4 pb-4 text-xs text-muted-foreground">
+					<p>实时模型：Qwen-Audio 3.1 ASR Streaming。与文件转录的模型选择独立，按百炼用量计费。</p>
+					<Button variant="outline" size="sm" onClick={() => openSettingsSection('transcription')}>配置百炼 API Key</Button>
+				</div>
+			</SettingsGroup>
 			<SettingsGroup title={m.meetingDetection()}>
 				<SettingsRow label={<MeetingServiceIcons label={m.supportedMeetingServices()} />} description={m.meetingDetectionInfo()}>
 					<Switch checked={meetingDetectionEnabled} onCheckedChange={setMeetingDetectionEnabled} aria-label={m.meetingDetection()} />
@@ -161,9 +176,10 @@ export function RecordingSection() {
 			</SettingsGroup>
 
 			<SettingsGroup title={m.recordingControls()}>
-				<SettingsRow label={m.autoTranscribeAfterRecording()} description={m.autoTranscribeAfterRecordingInfo()}>
+				<SettingsRow label={m.autoTranscribeAfterRecording()} description={realtimeTranscriptionEnabled ? '实时转录已在录音时识别，无需再次提交文件。此选项只在关闭实时转录时生效。' : m.autoTranscribeAfterRecordingInfo()}>
 					<Switch
 						checked={autoTranscribeAfterRecording}
+						disabled={realtimeTranscriptionEnabled}
 						onCheckedChange={setAutoTranscribeAfterRecording}
 						aria-label={m.autoTranscribeAfterRecording()}
 					/>

@@ -7,6 +7,8 @@ import { getLocale, getTextDirection } from '~/paraglide/runtime.js'
 import { Button } from '~/components/ui/button'
 import { formatTimestamp, type Segment, type SpeakerNames } from '~/lib/transcript'
 import { cn } from '~/lib/style'
+import { canTranscribe } from '~/lib/transcription-source'
+import { CLOUD_STAGE_LABELS } from '~/lib/cloud-asr'
 import { usePreferenceProvider } from '~/providers/preference'
 import { useSession } from '../session'
 import type { Job } from '../hooks/use-transcribe-queue'
@@ -354,7 +356,7 @@ const SegmentBlock = memo(function SegmentBlock({
 							}
 						}}
 						className={cn(
-							'block whitespace-pre-wrap text-foreground',
+							'block select-text whitespace-pre-wrap text-foreground',
 							textSizeClass[options.textSize],
 							editable && 'cursor-text rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
 						)}>
@@ -642,7 +644,7 @@ export default function TranscriptView({
 								<div className="mt-5">
 									<QuietRow />
 								</div>
-								<Button type="button" className="mt-3 min-w-32" disabled={!preference.modelPath} onClick={() => queue.transcribeJob(job.id)}>
+								<Button type="button" className="mt-3 min-w-32" disabled={!canTranscribe(preference)} onClick={() => queue.transcribeJob(job.id)}>
 									<AudioLines className="h-4 w-4" />
 									{m.transcribe()}
 								</Button>
@@ -650,7 +652,7 @@ export default function TranscriptView({
 						</div>
 					) : visible.length === 0 ? (
 						<p className="text-sm text-muted-foreground">
-							{query ? m.noMatchingLines() : running ? m.transcriptWillDisplayedShortly() : job.status === 'queued' ? m.loading() : ''}
+							{query ? m.noMatchingLines() : running ? job.cloudStage ? `${CLOUD_STAGE_LABELS[job.cloudStage as keyof typeof CLOUD_STAGE_LABELS] ?? '云端正在处理'}${job.cloudProgress != null ? ` ${Math.round(job.cloudProgress)}%` : ''}，完成后显示全文。` : m.transcriptWillDisplayedShortly() : job.status === 'queued' ? m.loading() : ''}
 						</p>
 					) : null}
 

@@ -88,7 +88,7 @@ export function SettingsSheet({
 					<SettingsGroup title="Language">
 						{!hasLanguages ? (
 							<p className="px-4 py-2.5 text-xs text-muted-foreground">
-								The desktop has not reported any languages yet. Load a model in Vibe, then re-check.
+								The desktop has not reported any languages yet. Load a model in Sonatario, then re-check.
 							</p>
 						) : (
 							<div className="space-y-2 px-4 py-3">

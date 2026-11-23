@@ -100,16 +100,16 @@ export default function Changelog() {
 	}, [])
 
 	useEffect(() => {
-		document.title = one ? `Vibe v${one.version}: ${one.title}` : `Vibe ${m.changelog()}`
+		document.title = one ? `上游 Vibe v${one.version}: ${one.title} · Sonatario` : `上游 Vibe ${m.changelog()} · Sonatario`
 		return () => {
-			document.title = 'Vibe'
+			document.title = 'Sonatario'
 		}
 	}, [one])
 
 	return (
 		<main className="mx-auto w-full max-w-[1065px] px-5 pb-24 pt-14 lg:pt-20">
 			<header dir={getTextDirection(getLocale())}>
-				<p className="eyebrow">Vibe</p>
+				<p className="eyebrow">上游 Vibe 更新记录</p>
 				<h1 className="mt-4 text-[2rem] font-semibold leading-[1.08] tracking-[-0.03em] text-foreground lg:text-[2.5rem]">{m.changelog()}</h1>
 				{version && !one && <p className="mt-4 text-muted-foreground">{m.changelogUnknownVersion({ version })}</p>}
 			</header>

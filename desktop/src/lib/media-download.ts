@@ -45,8 +45,8 @@ export async function ensureMediaDownloader(signal?: AbortSignal) {
 	}
 }
 
-export function downloadMedia(url: string, requestId: string) {
-	return invoke<DownloadedMedia>('download_media', { url, requestId })
+export function downloadMedia(url: string, requestId: string, preserveVideo?: boolean) {
+	return invoke<DownloadedMedia>('download_media', { url, requestId, ...(preserveVideo === true ? { preserveVideo: true } : {}) })
 }
 
 export async function cancelMediaDownload(requestId: string) {

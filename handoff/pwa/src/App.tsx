@@ -15,8 +15,13 @@ import { languageLabel } from '~/lib/languages'
 import { formatDuration, formatSize } from '~/lib/recorder'
 import { cn } from '~/lib/style'
 import { useHandoffSession } from '~/lib/use-handoff-session'
+import { PhoneApp } from '~/components/phone-app'
 
 export function App() {
+	return <PhoneApp legacy={<LegacyApp />} />
+}
+
+function LegacyApp() {
 	// Everything below is markup: the state machine lives in the hook.
 	const {
 		secure,
@@ -130,7 +135,7 @@ export function App() {
 					<CardContent className="space-y-3 pt-6">
 						<h2 className="text-base font-semibold">No model loaded</h2>
 						<p className="text-sm text-muted-foreground">
-							Load a model in Vibe on your desktop, then re-check. Recording is disabled until then.
+							Load a model in Sonatario on your desktop, then re-check. Recording is disabled until then.
 						</p>
 						<Button variant="outline" className="h-12 w-full" onClick={() => void refreshCapabilities(peer)}>
 							<RefreshCw />
@@ -314,7 +319,7 @@ function Shell({ children, onSettings, badge }: { children: React.ReactNode; onS
 				<div className="flex min-w-0 items-center gap-2">
 					<VibeMark className="size-6" />
 					<h1 className="text-base font-semibold">
-						Vibe <span className="font-normal text-muted-foreground">Phone</span>
+						Sonatario <span className="font-normal text-muted-foreground">Phone</span>
 					</h1>
 					{badge}
 				</div>
@@ -340,7 +345,7 @@ function UnpairedNotice() {
 					<div>
 						<h2 className="text-lg font-semibold">Not paired yet</h2>
 						<p className="mt-1 text-sm text-muted-foreground">
-							Scan the QR code in Vibe &rarr; Settings &rarr; Phone to link this device to your desktop.
+							Scan the QR code in Sonatario &rarr; Settings &rarr; Phone to link this device to your desktop.
 						</p>
 						<p className="mt-3 text-xs text-muted-foreground">
 							Paired before and seeing this? Scanning the QR code again is all it takes — it re-pairs in one step.

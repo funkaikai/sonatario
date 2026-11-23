@@ -15,12 +15,14 @@ pub struct HandoffStatus {
     pub pairing_url: Option<String>,
     pub pairing_id: Option<String>,
     pub devices: Vec<devices::PairedDevice>,
+    pub page_url: Option<String>,
+    pub realtime_ready: bool,
 }
 
 impl HandoffStatus {
     fn snapshot(app: &tauri::AppHandle, state: Option<&HandoffState>) -> Result<Self, CommandError> {
         let (invitation, devices) = devices::snapshot(app)?;
-        let origin = handoff::pwa_origin().ok();
+        let origin = handoff::configured_pwa_origin(app).ok();
         let state = state.filter(|_| origin.is_some());
         let endpoint_id = state.map(HandoffState::endpoint_id);
         Ok(Self {
@@ -32,6 +34,8 @@ impl HandoffStatus {
             pairing_id: state.map(|_| handoff::pairing_id(&invitation)),
             endpoint_id,
             devices,
+            page_url: origin,
+            realtime_ready: crate::cloud_asr::live::realtime_available(app),
         })
     }
 }
@@ -52,7 +56,7 @@ pub async fn handoff_start(
     app_handle: tauri::AppHandle,
     runtime: State<'_, HandoffRuntime>,
 ) -> Result<HandoffStatus, CommandError> {
-    handoff::pwa_origin()?;
+    handoff::configured_pwa_origin(&app_handle)?;
     let mut guard = runtime.lock().await;
     if guard.is_none() {
         let state = handoff::spawn(app_handle.clone()).await?;
@@ -74,6 +78,37 @@ pub async fn handoff_stop(app_handle: tauri::AppHandle, runtime: State<'_, Hando
         crate::analytics::track_event_handle(&app_handle, crate::analytics::events::HANDOFF_DISABLED);
     }
     Ok(())
+}
+
+/// Only configure the page here. Enabling the network listener remains a separate action.
+#[tauri::command]
+pub async fn handoff_set_page_url(
+    app_handle: tauri::AppHandle,
+    runtime: State<'_, HandoffRuntime>,
+    page_url: String,
+) -> Result<HandoffStatus, CommandError> {
+    use tauri_plugin_store::StoreExt;
+    let guard = runtime.lock().await;
+    if guard.is_some() {
+        return Err(CommandError {
+            code: "handoff_busy".into(),
+            message: "请先关闭手机录音，再修改网页地址。".into(),
+        });
+    }
+    let value = if page_url.trim().is_empty() {
+        None
+    } else {
+        Some(handoff::validate_pwa_origin(&page_url)?)
+    };
+    let store = app_handle.store(crate::config::STORE_FILENAME).map_err(eyre::Report::from)?;
+    match value {
+        Some(value) => store.set("handoff.pageUrl", serde_json::Value::String(value)),
+        None => {
+            store.delete("handoff.pageUrl");
+        }
+    }
+    store.save().map_err(eyre::Report::from)?;
+    HandoffStatus::snapshot(&app_handle, None)
 }
 
 /// Refresh only the invitation. Saved phones keep their own credentials.

@@ -1,6 +1,6 @@
 # 帮助与反馈
 
-当前项目为 Vibe Qwen，使用说明和代码位于[本项目仓库](https://github.com/funkaikai/vibe/tree/fork/macos-baseline)。当前尚未启用 GitHub 问题跟踪或讨论区，也未建立独立社区和在线工单渠道。
+当前项目为 Sonatario，使用说明和代码位于[本项目仓库](https://github.com/funkaikai/vibe/tree/fork/macos-baseline)。当前尚未启用 GitHub 问题跟踪或讨论区，也未建立独立社区和在线工单渠道。
 
 ## 先查看使用说明
 
@@ -10,7 +10,7 @@
 - 检查某个平台的实际验证情况：[平台验收记录](../plans/homepage-media-input/platform-validation.md)。
 - 了解哪些操作会联网、数据保存位置及密钥存储方式：[隐私与数据说明](PRIVACY.md)。
 
-本地文件可以独立转写；所有链接都需要配置可用的在线文本模型。平台拒绝请求、要求 Cookie 或没有可用视频格式，与本地语音模型的识别失败属于不同处理阶段，记录问题时请注明出错阶段。
+本地文件与有效音视频链接的基础转写无需配置 CLI Agent；CLI 用于可选的任务规划、链接解析和文字整理。平台拒绝请求、要求 Cookie 或没有可用视频格式，与本地语音模型的识别失败属于不同处理阶段，记录问题时请注明出错阶段。
 
 ## 收集诊断信息
 

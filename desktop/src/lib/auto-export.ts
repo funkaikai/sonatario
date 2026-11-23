@@ -109,7 +109,7 @@ export async function renderExport(format: TextFormat, input: ExportInput, rende
 	}
 	if (format === 'docx') {
 		const document = await toDocx(input.name, input.segments, rendering.direction, rendering.speakerLabel, {
-			content: options.content,
+			content: input.summary ? 'both' : 'transcript',
 			showTimestamps: rendering.showTimestamps,
 			showSpeakers: rendering.showSpeakers,
 			speakerNames: input.speakerNames,

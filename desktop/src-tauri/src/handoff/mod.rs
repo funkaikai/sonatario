@@ -6,6 +6,7 @@
 
 pub mod devices;
 pub mod protocol;
+mod realtime;
 mod transcribe;
 mod transfer;
 
@@ -68,22 +69,35 @@ pub(crate) fn format_pairing_url(pwa_origin: &str, endpoint_id: &str, token: &st
     format!("{}/#{}:{}", pwa_origin.trim_end_matches('/'), endpoint_id, token)
 }
 
-/// The configured page the pairing QR should point at.
-pub fn pwa_origin() -> Result<String> {
-    resolve_pwa_origin(std::env::var("VIBE_PWA_ORIGIN").ok().as_deref(), COMPILED_PWA_ORIGIN)
+/// Runtime environment overrides the product setting, which overrides the build default.
+pub fn configured_pwa_origin(app: &tauri::AppHandle) -> Result<String> {
+    use tauri_plugin_store::StoreExt;
+    let configured = app
+        .store(crate::config::STORE_FILENAME)?
+        .get("handoff.pageUrl")
+        .and_then(|value| value.as_str().map(str::to_owned));
+    let environment = std::env::var("VIBE_PWA_ORIGIN").ok();
+    resolve_pwa_origin(
+        environment.as_deref(),
+        configured
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .or(COMPILED_PWA_ORIGIN),
+    )
+}
+
+pub fn validate_pwa_origin(value: &str) -> Result<String> {
+    resolve_pwa_origin(Some(value), None)
 }
 
 fn resolve_pwa_origin(runtime: Option<&str>, compiled: Option<&str>) -> Result<String> {
     let value = runtime
         .filter(|value| !value.trim().is_empty())
         .or_else(|| compiled.filter(|value| !value.trim().is_empty()))
-        .ok_or_else(|| eyre::eyre!("尚未配置自有手机网页，手机接力暂不可用。请部署手机网页并设置 VIBE_PWA_ORIGIN。"))?
+        .ok_or_else(|| eyre::eyre!("尚未配置手机网页。请部署网页后，在设置 → 手机中保存 HTTPS 网页地址。"))?
         .trim();
-    let invalid = || {
-        eyre::eyre!(
-            "手机网页地址无效：VIBE_PWA_ORIGIN 必须使用 HTTPS，且不能包含账号、查询参数或片段；本机开发可使用 HTTP 回环地址。"
-        )
-    };
+    let invalid =
+        || eyre::eyre!("手机网页地址无效：必须使用 HTTPS，且不能包含账号、查询参数或片段；本机开发可使用 HTTP 回环地址。");
     if value.chars().any(char::is_control) {
         return Err(invalid());
     }
@@ -183,7 +197,7 @@ pub fn is_enabled(app_handle: &tauri::AppHandle) -> bool {
 /// Bind the iroh endpoint and start accepting handoff connections.
 pub async fn spawn(app_handle: tauri::AppHandle) -> Result<HandoffState> {
     // 校验先于凭据创建及网络监听，未配置网页时不产生副作用。
-    pwa_origin()?;
+    configured_pwa_origin(&app_handle)?;
     let secret_key = load_or_create_secret_key(&app_handle)?;
     devices::invitation(&app_handle)?;
 
@@ -222,7 +236,7 @@ pub fn restore_on_startup(app_handle: &tauri::AppHandle) {
         tracing::debug!("handoff is disabled; not restoring");
         return;
     }
-    if let Err(error) = pwa_origin() {
+    if let Err(error) = configured_pwa_origin(app_handle) {
         tracing::debug!("handoff is unavailable; not restoring: {}", error);
         return;
     }
@@ -271,8 +285,8 @@ mod tests {
     fn missing_phone_page_disables_handoff_instead_of_using_an_upstream_fallback() {
         for (runtime, compiled) in [(None, None), (Some("  "), None), (None, Some(""))] {
             let error = resolve_pwa_origin(runtime, compiled).unwrap_err().to_string();
-            assert!(error.contains("尚未配置自有手机网页"));
-            assert!(error.contains("VIBE_PWA_ORIGIN"));
+            assert!(error.contains("尚未配置手机网页"));
+            assert!(error.contains("HTTPS 网页地址"));
         }
     }
 
