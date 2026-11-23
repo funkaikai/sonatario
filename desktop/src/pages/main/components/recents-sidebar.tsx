@@ -39,6 +39,8 @@ import RecentCollectionHeader from './recent-collection-header'
 import MoveTranscriptDialog from './move-transcript-dialog'
 import { writeTranscriptGrouping, type TranscriptGroup } from '~/lib/transcript-grouping'
 import { availableRecentGroups, effectiveRecentGroup } from '../lib/recent-collections'
+import { PersonalEntries } from './personal-navigation'
+import { useOptionalPersonalWorkspace } from '~/providers/personal-workspace'
 
 /** Resize bounds: never narrower than the rows need, never much wider than the default. */
 const DEFAULT_WIDTH = 288
@@ -484,6 +486,7 @@ function RecentsList({
 export default function RecentsSidebar() {
 	const { queue, proofreading, illustrations, startNew, resumeInput, composer, preference, busy: sessionBusy, inputBusy } = useSession()
 	const notebook = useOptionalNotebook()
+	const personal = useOptionalPersonalWorkspace()
 	const cancellation = useTranscriptionCancel(queue)
 	const hasPendingInput = Boolean(composer && (composer.preparing || composer.deciding || composer.text.trim() || composer.files.length
 		|| composer.error || composer.notice || composer.items.some((item) => item.stage === 'error' || item.stage === 'cancelled')))
@@ -524,9 +527,10 @@ export default function RecentsSidebar() {
 	const collectionJobs = liveJobs.filter((job) => hasGroup(job))
 	const recentEntries = entries.filter((entry) => !ungroupedLive.some((job) => job.savedPath === entry.path))
 
-	const activePath = notebook?.open ? null : queue.selectedJob?.savedPath ?? null
+	const activePath = personal?.section || notebook?.open ? null : queue.selectedJob?.savedPath ?? null
 
 	async function open(entry: TranscriptEntry) {
+		personal?.close()
 		if (busy) return
 		const record = await readTranscript(entry.path)
 		if (!record) return
@@ -551,15 +555,15 @@ export default function RecentsSidebar() {
 			<div className="px-2">
 				<button
 					type="button"
-					onClick={() => { notebook?.close(); startNew() }}
+					onClick={() => { personal?.close(); notebook?.close(); startNew() }}
 					disabled={busy}
 					className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-muted/60">
 					<Plus className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
 					{m.newTranscription()}
 				</button>
-				<NotebookEntry />
+				<PersonalEntries /><NotebookEntry />
 				<FavoritesEntry />
-				{queue.selectedJob && hasPendingInput && <button type="button" onClick={() => { notebook?.close(); resumeInput() }}
+				{queue.selectedJob && hasPendingInput && <button type="button" onClick={() => { personal?.close(); notebook?.close(); resumeInput() }}
 					className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground">
 					<ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
 					返回待处理输入
@@ -592,7 +596,7 @@ export default function RecentsSidebar() {
 					</div>
 					<div className="min-h-0 overflow-y-auto px-2">
 						{ungroupedLive.map((job) => (
-							<SessionRow key={job.id} job={job} active={!notebook?.open && job.id === queue.selectedId} onOpen={() => { notebook?.close(); queue.selectJob(job.id) }} onCancel={() => cancellation.requestCancel(job.id)} />
+							<SessionRow key={job.id} job={job} active={!personal?.section && !notebook?.open && job.id === queue.selectedId} onOpen={() => { personal?.close(); notebook?.close(); queue.selectJob(job.id) }} onCancel={() => cancellation.requestCancel(job.id)} />
 						))}
 					</div>
 				</section>
@@ -615,7 +619,7 @@ export default function RecentsSidebar() {
 					latest={latest}
 					onOpen={(entry) => void open(entry)}
 					onChanged={refresh}
-					onSelectJob={(id) => { notebook?.close(); queue.selectJob(id) }}
+					onSelectJob={(id) => { personal?.close(); notebook?.close(); queue.selectJob(id) }}
 					onCancelJob={cancellation.requestCancel}
 				/>
 

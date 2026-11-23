@@ -15,6 +15,7 @@ import { usePreferenceProvider } from '~/providers/preference'
 import type { Job } from '../hooks/use-transcribe-queue'
 import { textSizeClass, type TranscriptViewOptions } from '../hooks/use-transcript-view'
 import { useSession } from '../session'
+import NoteTaskAction from './note-task-action'
 import {
 	hasUnsavedNoteDrafts, noteDraftDirty, noteDraftSaving, noteEditorDraft, setNoteDraftSaving, setNoteEditorDraft,
 	splitNoteTags, subscribeNoteDrafts,
@@ -139,6 +140,7 @@ export default function NoteView({ job, query, options }: { job: Job; query: str
 						<p className="mt-1.5 text-xs text-muted-foreground">{draft ? '支持 Markdown · 编辑草稿会保留到本次会话结束' : currentSource ? '源自阅读稿或原始转录 · 编辑保存后独立管理' : '个人笔记 · 原始转录与阅读稿保留在来源视图'}</p>
 					</div>
 					<div className="flex flex-wrap items-center gap-1">
+						{job.savedPath && <NoteTaskAction source={{ kind: 'transcript', path: job.savedPath, title: [...projectDisplayName(job.name)].slice(0, 200).join('') }} />}
 						<Button variant="ghost" size="sm" onClick={() => void copy()}><Clipboard className="h-3.5 w-3.5" />{draft ? '复制编辑内容' : '复制笔记'}</Button>
 						<Button variant="ghost" size="sm" disabled={exporting} onClick={() => void exportMarkdown()}><Download className="h-3.5 w-3.5" />导出 Markdown</Button>
 						{!draft && <Button variant="outline" size="sm" onClick={beginEdit} disabled={job.status !== 'done'}><Pencil className="h-3.5 w-3.5" />编辑笔记</Button>}

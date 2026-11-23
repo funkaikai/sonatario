@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Button } from '~/components/ui/button'
 import { readTranscript, resolveProjectAudio, type TranscriptEntry } from '~/lib/transcripts-store'
 import { useSession } from '~/pages/main/session'
+import { useOptionalPersonalWorkspace } from './personal-workspace'
 
 export const OPEN_NOTE_EVENT = 'sonatario:open-note'
 
@@ -19,6 +20,9 @@ const NotebookContext = createContext<NotebookNavigation | null>(null)
 /** The library occupies the main pane; loading a note reuses its existing project and running jobs. */
 export function NotebookProvider({ children }: { children: ReactNode }) {
 	const { queue } = useSession()
+	const personal = useOptionalPersonalWorkspace()
+	const personalRef = useRef(personal)
+	personalRef.current = personal
 	const [open, setOpen] = useState(false)
 	const [pendingPath, setPendingPath] = useState<string | null>(null)
 	const sequence = useRef(0)
@@ -29,6 +33,7 @@ export function NotebookProvider({ children }: { children: ReactNode }) {
 
 	useEffect(() => { live.current = true; return () => { live.current = false; sequence.current += 1 } }, [])
 	const show = useCallback(() => {
+		personalRef.current?.close()
 		sequence.current += 1
 		shownSelection.current = queueRef.current.selectedId
 		setPendingPath(null); setOpen(true)
@@ -38,6 +43,7 @@ export function NotebookProvider({ children }: { children: ReactNode }) {
 		if (open && shownSelection.current !== queue.selectedId) close()
 	}, [open, queue.selectedId, close])
 	const select = useCallback(async (entry: TranscriptEntry) => {
+		personalRef.current?.close()
 		const request = ++sequence.current
 		try {
 			const record = await readTranscript(entry.path)

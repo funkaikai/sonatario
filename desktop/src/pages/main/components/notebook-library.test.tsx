@@ -2,6 +2,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TranscriptEntry, TranscriptRecord } from '~/lib/transcripts-store'
+import { PersonalWorkspaceProvider } from '~/providers/personal-workspace'
+import { emptyPersonalWorkspace, newPersonalNote, type WorkspaceData } from '~/lib/personal-workspace'
+let durable: WorkspaceData
+vi.mock('~/lib/personal-workspace-store', () => ({
+	readPersonalWorkspace: async () => durable,
+	mutatePersonalWorkspace: async (change: (data: WorkspaceData) => { data: WorkspaceData; result: unknown }) => { const next = change(durable); durable = next.data; return next },
+}))
 const mocks = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), select: vi.fn(), close: vi.fn(), startNew: vi.fn(), session: vi.fn() }))
 vi.mock('~/lib/transcripts-store', () => ({ listTranscripts: mocks.list, readTranscript: mocks.read, TRANSCRIPTS_CHANGED_EVENT: 'transcripts-changed' }))
 vi.mock('~/providers/notebook', () => ({ useNotebook: () => ({ select: mocks.select, close: mocks.close }) }))
@@ -15,6 +22,7 @@ const records: TranscriptRecord[] = entries.map((entry) => ({ version: 1, name: 
 let session: { preference: { projectsPath: string }; queue: { jobs: unknown[]; selectedJob: unknown }; startNew: ReturnType<typeof vi.fn> }
 beforeEach(() => {
 	vi.clearAllMocks()
+	durable = emptyPersonalWorkspace()
 	session = { preference: { projectsPath: '/notes' }, queue: { jobs: [], selectedJob: null }, startNew: mocks.startNew }
 	mocks.session.mockImplementation(() => session)
 	mocks.list.mockResolvedValue(entries)
@@ -22,6 +30,26 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 describe('notebook library', () => {
+	it('shows personal writing alongside legacy media notes and filters their origins', async () => {
+		durable.notes.push(newPersonalNote(durable, { text: '周末的独立想法', tags: ['个人'] }))
+		render(<PersonalWorkspaceProvider><NotebookLibrary /></PersonalWorkspaceProvider>)
+		await screen.findByRole('heading', { name: '周末的独立想法' })
+		await screen.findByRole('heading', { name: '原始演讲' })
+		fireEvent.change(screen.getByLabelText('笔记来源'), { target: { value: 'personal' } })
+		expect(screen.queryByRole('heading', { name: '原始演讲' })).toBeNull()
+		fireEvent.change(screen.getByLabelText('搜索笔记'), { target: { value: '独立' } })
+		expect(screen.getByRole('heading', { name: '周末的独立想法' })).toBeTruthy()
+	})
+	it('creates an independent blank note without launching transcription', async () => {
+		render(<PersonalWorkspaceProvider><NotebookLibrary /></PersonalWorkspaceProvider>)
+		await screen.findByRole('heading', { name: '原始演讲' })
+		await waitFor(() => expect((screen.getByRole('button', { name: '新增笔记' }) as HTMLButtonElement).disabled).toBe(false))
+		fireEvent.click(screen.getByRole('button', { name: '新增笔记' }))
+		await waitFor(() => expect(durable.notes).toHaveLength(1))
+		expect(durable.notes[0].document.text).toBe('')
+		expect(durable.notes[0].state).toBe('organized')
+		expect(mocks.startNew).not.toHaveBeenCalled()
+	})
 	it('reads old local records, filters groups, then opens the original saved project', async () => {
 		render(<NotebookLibrary />)
 		await screen.findByRole('heading', { name: '原始演讲' })

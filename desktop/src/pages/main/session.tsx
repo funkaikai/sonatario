@@ -15,6 +15,8 @@ import { KEEP_AWAKE, stopKeepAwake } from '~/lib/keep-awake'
 import type { NamedPath, ProjectSource } from '~/lib/types'
 import { useConfirmExit } from '~/lib/use-confirm-exit'
 import { hasUnsavedNoteDrafts, subscribeNoteDrafts } from './components/note-editor-state'
+import { hasPersonalDrafts, subscribePersonalDrafts } from './components/personal-editor-state'
+import { hasUnsavedActionDrafts, subscribeActionDrafts } from './components/personal-actions'
 import { hotkeyRecordingActive } from '~/providers/hotkey'
 import { useRecordingShortcut } from '~/providers/recording-shortcut'
 import { ErrorModalContext } from '~/providers/error-modal'
@@ -75,6 +77,8 @@ const mediaExtensions = [...config.audioExtensions, ...config.videoExtensions]
 
 export function SessionProvider({ children }: { children: ReactNode }) {
 	const hasUnsavedNotes = useSyncExternalStore(subscribeNoteDrafts, hasUnsavedNoteDrafts)
+	const hasUnsavedPersonal = useSyncExternalStore(subscribePersonalDrafts, hasPersonalDrafts)
+	const hasUnsavedActions = useSyncExternalStore(subscribeActionDrafts, hasUnsavedActionDrafts)
 	const navigate = useNavigate()
 	const preference = usePreferenceProvider()
 	const recordingShortcut = useRecordingShortcut()
@@ -353,7 +357,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// actually be lost: a run in flight, or finished results that never reached disk
 	// (saving disabled or failed).
 	const hasUnsavedResults = queue.jobs.some((job) => (job.status === 'done' || job.status === 'cancelled') && job.segments.length > 0 && !job.hydrated && !job.savedPath)
-	useConfirmExit(preference.closeToTray, hasUnsavedNotes || queue.jobs.some((job) => job.noteUnsaved) || recording.isRecording || busy || hasUnsavedResults || Object.values(illustrations.pending).some(Boolean) || Object.keys(proofreading.pending).length > 0 || Object.keys(summaries.pending).length > 0 || Object.keys(summaries.asking).length > 0 || Object.values(chat.runs).some((run) => run.pending))
+	useConfirmExit(preference.closeToTray, hasUnsavedPersonal || hasUnsavedActions || hasUnsavedNotes || queue.jobs.some((job) => job.noteUnsaved) || recording.isRecording || busy || hasUnsavedResults || Object.values(illustrations.pending).some(Boolean) || Object.keys(proofreading.pending).length > 0 || Object.keys(summaries.pending).length > 0 || Object.keys(summaries.asking).length > 0 || Object.values(chat.runs).some((run) => run.pending))
 
 	const mode: SessionMode = queue.jobs.length === 0 ? 'idle' : queue.running || queue.jobs.some((job) => job.status === 'queued') ? 'working' : 'done'
 

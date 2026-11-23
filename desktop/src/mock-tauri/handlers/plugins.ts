@@ -171,7 +171,17 @@ const storeHandlers: CommandHandlerMap = {
 
 // --- fs -------------------------------------------------------------------
 
+const mockDirectories = new Set<string>()
+
 const fsHandlers: CommandHandlerMap = {
+	'plugin:fs|lstat': (args) => {
+		const path = toPosixPath(args.path)
+		const isDirectory = isDirPath(path) || mockDirectories.has(path)
+		if (!isDirectory && !virtualFs.has(path)) throw new Error('File not found')
+		const data = virtualFs.get(path)
+		const size = typeof data === 'string' ? new TextEncoder().encode(data).length : data?.length ?? 0
+		return { isDirectory, isFile: !isDirectory, isSymlink: false, size }
+	},
 	'plugin:fs|exists': (args) => pathExists(toPosixPath(args.path)),
 	'plugin:fs|read_dir': (args) => {
 		const dir = toPosixPath(args.path).replace(/\/$/, '')
@@ -196,7 +206,7 @@ const fsHandlers: CommandHandlerMap = {
 			isSymlink: false,
 		}))
 	},
-	'plugin:fs|mkdir': () => null,
+	'plugin:fs|mkdir': (args) => { mockDirectories.add(toPosixPath(args.path)); return null },
 	'plugin:fs|copy_file': (args) => {
 		const from = toPosixPath(args.fromPath ?? args.from)
 		const to = toPosixPath(args.toPath ?? args.to)

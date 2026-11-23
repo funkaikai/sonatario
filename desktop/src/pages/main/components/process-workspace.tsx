@@ -6,6 +6,7 @@ import { deriveProcessFlow } from '../lib/process-flow'
 import { useSession } from '../session'
 import ProcessFlowPanel from './process-flow-panel'
 import { useOptionalNotebook } from '~/providers/notebook'
+import { useOptionalPersonalWorkspace } from '~/providers/personal-workspace'
 
 const WIDE_LAYOUT = '(min-width: 1180px)'
 
@@ -29,7 +30,8 @@ export default function ProcessWorkspace({ children, renderLayout }: {
 }) {
 	const flow = deriveProcessFlow(useSession())
 	const notebook = useOptionalNotebook()
-	const hasTask = !notebook?.open && flow.id !== 'idle' && flow.steps.some((step) => step.status !== 'pending')
+	const personal = useOptionalPersonalWorkspace()
+	const hasTask = !personal?.section && !notebook?.open && flow.id !== 'idle' && flow.steps.some((step) => step.status !== 'pending')
 	const wide = useWideLayout()
 	const [collapsed, setCollapsed] = useState(false)
 	const [drawerOpen, setDrawerOpen] = useState(false)

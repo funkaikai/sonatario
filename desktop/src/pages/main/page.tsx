@@ -14,6 +14,12 @@ import FavoritesDialog from './components/favorites-dialog'
 import MediaCollectionDialog from './components/media-collection-dialog'
 import { NotebookProvider, useNotebook } from '~/providers/notebook'
 import NotebookLibrary from './components/notebook-library'
+import { PersonalWorkspaceProvider, usePersonalWorkspace } from '~/providers/personal-workspace'
+import PersonalInbox from './components/personal-inbox'
+import PersonalNoteEditor from './components/personal-note-editor'
+import PersonalActions from './components/personal-actions'
+import { PersonalNavigation, usePersonalMediaNavigation } from './components/personal-navigation'
+import { useVoiceInbox } from './hooks/use-voice-inbox'
 
 /** Collapsed = hidden entirely; the state lives in localStorage so it survives a reload. */
 function useSidebarVisible() {
@@ -48,16 +54,23 @@ function useSidebarVisible() {
 function MainContent() {
 	const session = useSession()
 	const notebook = useNotebook()
+	const personal = usePersonalWorkspace()
+	const media = usePersonalMediaNavigation()
+	const voice = useVoiceInbox()
 	const { mode, dragging, busy, inputBusy } = session
 	const showComposer = shouldShowComposer(session)
 
 	return (
 		<div className="relative flex h-full min-h-0 w-full min-w-0 flex-col">
 			<div key={showComposer ? 'idle' : 'session'} className="flex min-h-0 flex-1 flex-col">
-				{notebook.open ? <NotebookLibrary /> : showComposer ? (
+				{personal.section === 'inbox' ? <PersonalInbox onRecord={voice.begin} />
+					: personal.section === 'note' ? <PersonalNoteEditor onOpenTranscript={media.openTranscript} />
+					: personal.section === 'actions' ? <PersonalActions onOpenTranscript={media.openTranscript} />
+					: notebook.open ? <NotebookLibrary /> : showComposer ? (
 					<IdleHero />
 				) : <SessionView />}
 			</div>
+			{voice.notice}
 
 			{/* Dropping onto a running session appends to the queue — say so. */}
 			<AnimatePresence>
@@ -84,8 +97,9 @@ function MainContent() {
 function ConversationSlot({ onFocusChange }: { onFocusChange: (focused: boolean) => void }) {
 	const session = useSession()
 	const notebook = useNotebook()
+	const personal = usePersonalWorkspace()
 	const selected = session.queue.selectedJob
-	if (notebook.open || !selected || shouldShowComposer(session)) return null
+	if (personal.section || notebook.open || !selected || shouldShowComposer(session)) return null
 	return <><TranscriptAudio key={selected.id} job={selected} /><TranscriptChat onFocusChange={onFocusChange} /></>
 }
 
@@ -94,10 +108,11 @@ function Shell() {
 	const [chatFocused, setChatFocused] = useState(false)
 	const session = useSession()
 	const notebook = useNotebook()
-	const focusBottomBar = !notebook.open && chatFocused && Boolean(session.queue.selectedJob) && !shouldShowComposer(session)
+	const personal = usePersonalWorkspace()
+	const focusBottomBar = !personal.section && !notebook.open && chatFocused && Boolean(session.queue.selectedJob) && !shouldShowComposer(session)
 
 	return (
-		<ProcessWorkspace renderLayout={(content, headerActions) => (
+		<><PersonalNavigation /><ProcessWorkspace renderLayout={(content, headerActions) => (
 			<Layout
 				headerActions={focusBottomBar ? null : headerActions}
 				focusBottomBar={focusBottomBar}
@@ -121,7 +136,7 @@ function Shell() {
 			</Layout>
 		)}>
 			<MainContent />
-		</ProcessWorkspace>
+		</ProcessWorkspace></>
 	)
 }
 
@@ -129,11 +144,13 @@ export default function MainPage() {
 	return (
 		<SessionProvider>
 			<FavoritesProvider>
+				<PersonalWorkspaceProvider initialSection="inbox">
 				<NotebookProvider>
 					<Shell />
 					<MediaCollectionDialog />
 					<FavoritesDialog />
 				</NotebookProvider>
+				</PersonalWorkspaceProvider>
 			</FavoritesProvider>
 		</SessionProvider>
 	)

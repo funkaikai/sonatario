@@ -21,9 +21,9 @@
 
 **Interfaces:** 类型以设计文档为准；Provider 的 createNote 输入为 `{text,title?,tags?,origin?,transcriptPath?,state?}`，返回 `Promise<PersonalNote>`；updateNote 输入为 `(id,{text,title,tags},expectedUpdatedAt)`，返回 `Promise<PersonalNote>`；其他写操作返回 `Promise<void>`。`createTask(text,source?)`，`toggleTask(id)`；`section: 'inbox'|'note'|'actions'|null`。
 
-- [ ] 编写解析、并发写入、损坏文件、失败保留和更新冲突测试。
-- [ ] 实现版本化校验、串行原子持久化、Provider 与可选导航入口。
-- [ ] 运行数据/Provider 测试与 TypeScript 检查。
+- [x] 编写解析、并发写入、损坏文件、失败保留和更新冲突测试。
+- [x] 实现版本化校验、串行原子持久化、Provider 与可选导航入口。
+- [x] 运行数据/Provider 测试与 TypeScript 检查。
 
 ### Task 2: 收件箱和独立笔记
 
@@ -31,9 +31,9 @@
 
 **Interfaces:** 消费 Task 1 的 `usePersonalWorkspace()`；入口组件 `PersonalInbox`、`PersonalNoteEditor`。`PersonalInbox` 接收 `onRecord:()=>void`；编辑器从 Provider 的 selectedNoteId 获取笔记。导出草稿 dirty/subscribe API 给关闭保护集成。
 
-- [ ] 实现无标题快速记录、保存失败保留输入、收件箱列表和整理。
-- [ ] 实现独立笔记编辑/预览/标签与关联待办，草稿跨切换保留。
-- [ ] 测试记录保存、整理、编辑失败和页面切换。
+- [x] 实现无标题快速记录、保存失败保留输入、收件箱列表和整理。
+- [x] 实现独立笔记编辑/预览/标签与关联待办，草稿跨切换保留。
+- [x] 测试记录保存、整理、编辑失败和页面切换。
 
 ### Task 3: 行动与来源关联
 
@@ -41,21 +41,31 @@
 
 **Interfaces:** `PersonalActions({onOpenTranscript:(path:string)=>Promise<void>})`；`NoteTaskAction({source:TaskSource})`。消费 Provider，不修改媒体正文或录音流程。
 
-- [ ] 实现新增、未完成/已完成筛选、完成/重新打开。
-- [ ] 实现独立笔记和媒体笔记关联待办，明确保存结果与失败提示。
-- [ ] 测试任务状态、关联导航、重复点击保护和失败保留。
+- [x] 实现新增、未完成/已完成筛选、完成/重新打开。
+- [x] 实现独立笔记和媒体笔记关联待办，明确保存结果与失败提示。
+- [x] 测试任务状态、关联导航、重复点击保护和失败保留。
 
 ### Task 4: 主页面、笔记库和语音接入
 
 **Files:** `page.tsx`, `recents-sidebar.tsx`, `process-workspace.tsx`, `notebook-library.tsx`, `note-view.tsx`, `session.tsx`，新增语音收件箱桥接组件与测试。
 
-- [ ] 用 Provider 包装 Shell；在主区切换收件箱、独立笔记、行动，控制聊天与流程可见性。
-- [ ] 导航保留转录输入/最近记录；笔记库统一检索独立笔记与媒体笔记。
-- [ ] 收件箱语音入口进入现有录音面板；完成后将来源引用保存到收件箱，失败不丢失原项目。
-- [ ] 接入草稿关闭保护、来源打开错误提示，验证已有项目不受影响。
+- [x] 用 Provider 包装 Shell；在主区切换收件箱、独立笔记、行动，控制聊天与流程可见性。
+- [x] 导航保留转录输入/最近记录；笔记库统一检索独立笔记与媒体笔记。
+- [x] 收件箱语音入口进入现有录音面板；完成后将来源引用保存到收件箱，失败不丢失原项目。
+- [x] 接入草稿关闭保护、来源打开错误提示，验证已有项目不受影响。
 
 ### Task 5: 验证和交付
 
-- [ ] 运行新增针对测试、全量 `pnpm test`、`pnpm exec tsc --noEmit`、ESLint。
+- [x] 运行新增针对测试、全量 `pnpm test`、`pnpm exec tsc --noEmit`、ESLint。
 - [ ] 执行生产构建和本地 UI 验证，不调用收费 API。
 - [ ] 生成分支测试包并校验签名，保留基线包；提交本轮实现并报告两个提交及包路径。
+
+## 验证记录（2026-11-23）
+
+- 前端全量：131 个文件，1475 项测试通过。
+- TypeScript：`pnpm exec tsc --noEmit` 通过。
+- ESLint：0 错误；保留 `src/lib/logs.ts:58` 的既有未使用变量警告。
+- 本地浏览器 mock 验证：文字记录保存、整理为独立笔记、关联待办、完成和重新打开、来源导航、跨页面编辑草稿保留；没有调用收费云服务。
+- 新增持久化验证使用内存文件系统模拟：覆盖重载、并发写入、磁盘失败、损坏文件保护、更新冲突、符号链接拒绝和 Windows 替换恢复；尚未实测原生应用中的云录音及操作系统异常断电。
+- 基线 Rust 验证为 381 通过、8 忽略；本轮无 Rust 源码变更。
+- macOS 生产包正在构建，完成后记录路径与签名结果。

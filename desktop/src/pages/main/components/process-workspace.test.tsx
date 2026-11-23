@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProcessFlowInput } from '../lib/process-flow'
 import ProcessWorkspace from './process-workspace'
 
-const mocks = vi.hoisted(() => ({ session: {} as ProcessFlowInput, notebookOpen: false }))
+const mocks = vi.hoisted(() => ({ session: {} as ProcessFlowInput, notebookOpen: false, personalSection: null as string | null }))
 vi.mock('../session', () => ({ useSession: () => mocks.session }))
 vi.mock('~/providers/notebook', () => ({ useOptionalNotebook: () => ({ open: mocks.notebookOpen }) }))
+vi.mock('~/providers/personal-workspace', () => ({ useOptionalPersonalWorkspace: () => ({ section: mocks.personalSection }) }))
 vi.mock('./process-flow-panel', () => ({
 	default: ({ flow }: { flow: { title: string } }) => <section aria-label="处理流程">
 		<p>{flow.title}</p>
@@ -28,6 +29,7 @@ function resize(value: boolean) {
 beforeEach(() => {
 	wide = true
 	mocks.notebookOpen = false
+	mocks.personalSection = null
 	mocks.session = { queue: { selectedJob: { id: 'task-1', name: '当前任务', status: 'running', segments: [] } } }
 	vi.stubGlobal('matchMedia', () => ({
 		get matches() { return wide },
@@ -38,6 +40,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); listeners.clear(); vi.unstubAllGlobals() })
 
 describe('process workspace', () => {
+	it.each(['inbox', 'note', 'actions'])('hides media progress while viewing %s', (section) => {
+		mocks.personalSection = section
+		render(<Fixture />)
+		expect(screen.queryByRole('complementary')).toBeNull()
+		expect(screen.queryByRole('button')).toBeNull()
+	})
 	it('hides task flow controls while browsing the note library', () => {
 		mocks.notebookOpen = true
 		render(<Fixture />)
