@@ -1,0 +1,19 @@
+docs/superpowers/plans/2026-11-23-personal-workspace.md
+  s_05b8cb784ef578::t_735b04e8516ced 60-61,71-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "8d91843b7d977cd2b973c6684df6ac4785cc8f83",
+  "prompts": {},
+  "sessions": {
+    "s_05b8cb784ef578": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a1a1a8-eb4a-74d1-87ae-312378c040cb",
+        "model": "unknown"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
