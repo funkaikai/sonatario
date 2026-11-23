@@ -1,0 +1,22 @@
+desktop/src/lib/personal-workspace-capability.test.ts
+  s_bfca3814bb5690::t_11abbbc6cb94fc 8
+  s_bfca3814bb5690::t_e8f566986c585a 1-7,9-15
+desktop/src-tauri/capabilities/main.json
+  s_bfca3814bb5690::t_a525a2d90b589e 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "fc8f386af4351fd10bfe0049e47f72a15150ed27",
+  "prompts": {},
+  "sessions": {
+    "s_bfca3814bb5690": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1a1a8-eb4a-74d1-87ae-312378c040cb",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
