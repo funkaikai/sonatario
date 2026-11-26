@@ -1,0 +1,32 @@
+desktop/src/pages/settings/sections/qwen-model.test.tsx
+  s_bfca3814bb5690::t_ab7e7969f5f78c 35,51-73
+desktop/src/pages/settings/sections/models.test.tsx
+  s_bfca3814bb5690::t_ab7e7969f5f78c 1-17,19-43,46-70
+  s_bfca3814bb5690::t_4daf26f40ed73a 18,44-45
+desktop/src/pages/settings/sections/models.tsx
+  s_bfca3814bb5690::t_4daf26f40ed73a 9
+  s_bfca3814bb5690::t_ed2ba4a64cb7a9 14,24-27,46,72,75,88,90,92,97
+QWEN.md
+  s_bfca3814bb5690::t_4daf26f40ed73a 7-8,12
+  s_bfca3814bb5690::t_f6e277c751c957 13
+desktop/src/pages/settings/sections/qwen-model.tsx
+  s_bfca3814bb5690::t_7fe0ba69081bd9 11-18,26,49,56,60,68,71,127-128,151-155
+  s_bfca3814bb5690::t_ed2ba4a64cb7a9 9,25,48,51,150
+  s_bfca3814bb5690::t_fbea23c0827b20 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "cb0bf14e635b38544586043b98f89b3aea4baa6f",
+  "prompts": {},
+  "sessions": {
+    "s_bfca3814bb5690": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1a1a8-eb4a-74d1-87ae-312378c040cb",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
