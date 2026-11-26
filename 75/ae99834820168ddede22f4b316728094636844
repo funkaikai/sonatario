@@ -1,0 +1,53 @@
+desktop/src-tauri/src/main.rs
+  s_bfca3814bb5690::t_79da8ef75c9981 175
+QWEN.md
+  s_bfca3814bb5690::t_96189dae9d7bf4 8-11
+desktop/src-tauri/src/cmd/server_cmd.rs
+  s_bfca3814bb5690::t_4653647c4d85f2 251-254,257
+desktop/src/lib/qwen.ts
+  s_bfca3814bb5690::t_8007fa03fcb576 2-4,15,18-19,29-36
+desktop/src/lib/config-keys.ts
+  s_bfca3814bb5690::t_8007fa03fcb576 20-21
+desktop/src/lib/config-store.ts
+  s_bfca3814bb5690::t_8007fa03fcb576 86-92
+desktop/src/pages/settings/sections/qwen-model.tsx
+  s_bfca3814bb5690::t_f151536ab10a24 20,63,152,162
+desktop/src/pages/settings/view-model.ts
+  s_bfca3814bb5690::t_843ade81f91b41 13,189-195
+  s_bfca3814bb5690::t_f151536ab10a24 22,68-69,108,187-188,196-197,341
+desktop/src/pages/settings/sections/models.tsx
+  s_bfca3814bb5690::t_96189dae9d7bf4 48,77
+  s_bfca3814bb5690::t_f151536ab10a24 15,21,67,105,165
+desktop/src-tauri/src/qwen/mod.rs
+  s_bfca3814bb5690::t_27e1e18ea89471 192-193,199,305-367
+  s_bfca3814bb5690::t_79da8ef75c9981 16,20-23,40-45,70-72,75-76,79,83-96,98,102-113,122-137,139-177,179,184,194,200,368
+  s_bfca3814bb5690::t_3d4cb560c519a0 178,180-183,185-191,195-198,201,369-402
+desktop/src/pages/settings/sections/qwen-local-directory.test.tsx
+  s_bfca3814bb5690::t_843ade81f91b41 10,21
+  s_bfca3814bb5690::t_f234e0015aa584 1-9,11-20,22-85
+desktop/src/lib/qwen.test.ts
+  s_bfca3814bb5690::t_f234e0015aa584 3-5,17,31-52
+desktop/src/pages/settings/sections/qwen-local-directory.tsx
+  s_bfca3814bb5690::t_843ade81f91b41 6,56
+  s_bfca3814bb5690::t_f151536ab10a24 1-5,7-55,57-69
+desktop/src-tauri/src/qwen/model.rs
+  s_bfca3814bb5690::t_27e1e18ea89471 258
+  s_bfca3814bb5690::t_79da8ef75c9981 75-92,190-208
+  s_bfca3814bb5690::t_09274dbbcd634b 209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "75ae99834820168ddede22f4b316728094636844",
+  "prompts": {},
+  "sessions": {
+    "s_bfca3814bb5690": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1a1a8-eb4a-74d1-87ae-312378c040cb",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
