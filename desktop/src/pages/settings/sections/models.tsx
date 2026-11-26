@@ -6,11 +6,12 @@ import { Input } from '~/components/ui/input'
 import { Switch } from '~/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import { IconAction, SettingsGroup, SettingsRow, rowControlClass, type SettingsViewModel } from './shared'
-import { getFriendlyModelName } from '~/lib/model'
+import { getFriendlyModelName, getModelsFolder } from '~/lib/model'
 import { ModelGlyph } from '~/components/brand-glyph'
 import { isQwenModelPath } from '~/lib/qwen'
 import { QwenModelSection } from './qwen-model'
 import { useModelLocked } from '~/lib/model-lock'
+import { toast } from 'sonner'
 
 export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 	const [editingPath, setEditingPath] = useState<string | null>(null)
@@ -20,6 +21,10 @@ export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 	const currentModel = vm.models.find((model) => model.path === vm.preference.modelPath)
 	const isRenaming = Boolean(currentModel && editingPath === currentModel.path)
 	const qwenSelected = isQwenModelPath(vm.preference.modelPath ?? '')
+	async function openModelFolder() {
+		try { await vm.openSelectedModel(currentModel?.path ?? await getModelsFolder()) }
+		catch { toast.error('无法打开模型目录，请检查本机访问权限后重试。') }
+	}
 
 	function commitRename() {
 		if (!currentModel) return
@@ -38,7 +43,7 @@ export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 		<div className="space-y-6">
 			{modelLocked && <p className="text-xs text-muted-foreground">任务处理中，语音模型暂时无法切换</p>}
 			<SettingsGroup>
-				<SettingsRow label={m.selectModel()}>
+				<SettingsRow label={m.selectModel()} description={!vm.models.length ? '尚未安装本地模型，请先下载下方的语音模型。' : undefined} clampDescription={false}>
 					{isRenaming ? (
 						<>
 							<Input
@@ -64,9 +69,10 @@ export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 									if (open) vm.loadModels()
 								}}>
 								<SelectTrigger className={`w-56 ${rowControlClass}`}>
-									<SelectValue placeholder={m.selectModel()} />
+									<SelectValue placeholder={vm.models.length ? m.selectModel() : '尚未安装本地模型'} />
 								</SelectTrigger>
 								<SelectContent>
+									{!vm.models.length && <p role="status" className="max-w-56 px-3 py-3 text-xs leading-5 text-muted-foreground">还没有可选择的模型。请先点击下方的“下载并使用”，下载完成后会自动选择。</p>}
 									{vm.models.map((model, index) => (
 										<SelectItem key={index} value={model.path}>
 											<span className="flex items-center gap-2">
@@ -79,18 +85,16 @@ export function ModelsSection({ vm }: { vm: SettingsViewModel }) {
 							</Select>
 							<IconAction
 								variant="outline"
-								label={m.showInFolder()}
+								label={currentModel ? m.showInFolder() : '打开模型目录'}
 								icon={<FolderOpen className="h-4 w-4" />}
-								disabled={!currentModel}
-								onClick={() => currentModel && vm.openSelectedModel(currentModel.path)}
+								onClick={() => void openModelFolder()}
 							/>
-							<IconAction
+							{currentModel && <IconAction
 								variant="outline"
 								label={m.rename()}
 								icon={<Pencil className="h-4 w-4" />}
-								disabled={!currentModel}
 								onClick={startRename}
-							/>
+							/>}
 						</>
 					)}
 				</SettingsRow>

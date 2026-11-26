@@ -6,12 +6,24 @@ import { downloadQwenModel, getQwenModelStatus, QWEN_MODEL_NAME, type QwenModelS
 import { useToastProvider } from '~/providers/toast'
 import { isModelLocked, useModelLocked } from '~/lib/model-lock'
 import { IconAction, SettingsGroup, SettingsRow, type SettingsViewModel } from './shared'
+import { Button } from '~/components/ui/button'
+
+async function checkedStatus() {
+	let timer: ReturnType<typeof setTimeout> | undefined
+	try {
+		return await Promise.race([getQwenModelStatus(), new Promise<never>((_, reject) => {
+			timer = setTimeout(() => reject(new Error('模型状态检查超时，请重试检查。')), 10_000)
+		})])
+	} finally { clearTimeout(timer) }
+}
 
 export function QwenModelSection({ vm, onBusyChange }: { vm: SettingsViewModel; onBusyChange: (busy: boolean) => void }) {
 	const [status, setStatus] = useState<QwenModelStatus | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const [phase, setPhase] = useState<'download' | 'select' | null>(null)
 	const [cancelling, setCancelling] = useState(false)
+	const [checking, setChecking] = useState(true)
+	const [checkRevision, setCheckRevision] = useState(0)
 	const busy = useRef(false)
 	const modelLocked = useModelLocked()
 	const mounted = useRef(true)
@@ -33,17 +45,19 @@ export function QwenModelSection({ vm, onBusyChange }: { vm: SettingsViewModel; 
 
 	useEffect(() => {
 		let active = true
-		getQwenModelStatus()
+		setChecking(true)
+		checkedStatus()
 			.then((next) => {
-				if (active) setStatus(next)
+				if (active) { setStatus(next); setError(null) }
 			})
 			.catch((cause) => {
 				if (active) setError(String(cause))
 			})
+			.finally(() => { if (active) setChecking(false) })
 		return () => {
 			active = false
 		}
-	}, [vm.models])
+	}, [vm.models, checkRevision])
 
 	async function useModel(repair = false) {
 		if (isModelLocked() || busy.current || progressToast.open || (selected && !repair)) return
@@ -51,9 +65,10 @@ export function QwenModelSection({ vm, onBusyChange }: { vm: SettingsViewModel; 
 		cancelRequested.current = false
 		onBusyChange(true)
 		setError(null)
+		setPhase('select')
 		let ownsProgress = false
 		try {
-			const currentStatus = status ?? (await getQwenModelStatus())
+			const currentStatus = status ?? (await checkedStatus())
 			let modelPath = currentStatus.installed && !repair ? currentStatus.path : null
 			if (!modelPath) {
 				setPhase('download')
@@ -109,6 +124,8 @@ export function QwenModelSection({ vm, onBusyChange }: { vm: SettingsViewModel; 
 				: '正在下载与校验模型文件'
 			: phase === 'select'
 				? '正在选择模型'
+				: checking && !status
+					? '正在检查本机模型…'
 				: selected
 					? '当前模型 · CPU / Accelerate · 分段时间范围'
 					: status?.installed
@@ -130,20 +147,12 @@ export function QwenModelSection({ vm, onBusyChange }: { vm: SettingsViewModel; 
 						{selected ? (
 							<Check className="h-4 w-4 text-muted-foreground" aria-label="当前模型" />
 						) : (
-							<IconAction
-								label={status?.installed ? '使用此模型' : error || status?.reason ? '重新下载并使用' : '下载并使用'}
-								icon={
-									status?.installed ? (
-										<Check className="h-4 w-4" />
-									) : error || status?.reason ? (
-										<RefreshCw className="h-4 w-4" />
-									) : (
-										<Download className="h-4 w-4" />
-									)
-								}
-								onClick={() => useModel()}
-								disabled={(!status && !error) || progressToast.open || modelLocked}
-							/>
+							<Button type="button" variant="outline" size="sm"
+								onClick={() => { if (!status) setCheckRevision((value) => value + 1); else void useModel() }}
+								disabled={(!status && checking) || progressToast.open || modelLocked}>
+								{checking && !status ? <Loader2 className="h-4 w-4 animate-spin" /> : status?.installed ? <Check className="h-4 w-4" /> : error || status?.reason ? <RefreshCw className="h-4 w-4" /> : <Download className="h-4 w-4" />}
+								{checking && !status ? '正在检查…' : !status ? '重试检查' : status.installed ? '使用此模型' : error || status.reason ? '重新下载并使用' : '下载并使用'}
+							</Button>
 						)}
 						{status?.installed && (
 							<IconAction
