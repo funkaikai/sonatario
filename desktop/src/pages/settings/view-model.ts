@@ -10,7 +10,7 @@ import * as config from '~/lib/config'
 import { NamedPath } from '~/lib/types'
 import { openFeedback, resetApp } from '~/lib/app'
 import { usePreferenceProvider } from '~/providers/preference'
-import { isModelLocked } from '~/lib/model-lock'
+import { isModelLocked, lockModel } from '~/lib/model-lock'
 import { useModelGates } from '~/providers/model-gates'
 import { useToastProvider } from '~/providers/toast'
 import { UnlistenFn, listen } from '@tauri-apps/api/event'
@@ -19,6 +19,7 @@ import { useStoreValue } from '~/lib/use-store-value'
 import { collectLogs, getPrettyVersion } from '~/lib/logs'
 import { cleanupPartialDownloads, isModelFileUsable, listInstalledModels, type InstalledModel, type ModelMetadata } from '~/lib/model'
 import { buildSkill, installSkill, type SkillTarget } from '~/lib/skill'
+import { saveLocalQwenModel } from '~/lib/qwen'
 
 export interface GpuDevice {
 	index: number
@@ -64,6 +65,8 @@ export function viewModel() {
 	const [appVersion, setAppVersion] = useState('')
 	const [defaultProjectsPath, setDefaultProjectsPath] = useState<string>('')
 	const preference = usePreferenceProvider()
+	const latestPreference = useRef(preference)
+	latestPreference.current = preference
 	const listenersRef = useRef<UnlistenFn[]>([])
 	const [apiBaseUrl, setApiBaseUrl] = useState<string | null>(null)
 	const [isStartingApiServer, setIsStartingApiServer] = useState(false)
@@ -102,7 +105,7 @@ export function viewModel() {
 		setCorruptModels(installed.filter((model) => !model.valid))
 		// A file that fails its integrity check is not a model the app can select, even though it
 		// sits in the folder with the right extension.
-		if (preference.modelPath && !found.some((model) => model.path === preference.modelPath)) {
+		if (latestPreference.current.modelPath && !found.some((model) => model.path === latestPreference.current.modelPath)) {
 			preference.setModelPath(null)
 		}
 	}
@@ -179,6 +182,17 @@ export function viewModel() {
 		preference.setModelMetadata(metadata)
 		applyModelLanguage(metadata)
 		preference.setModelPath(modelPath)
+	}
+
+	async function saveQwenDirectory(modelPath: string) {
+		if (isModelLocked()) throw new Error('任务处理中，请结束当前任务后再保存模型。')
+		const unlock = lockModel()
+		try {
+			const selection = await saveLocalQwenModel(modelPath)
+			preference.setModelMetadata(selection.metadata)
+			applyModelLanguage(selection.metadata)
+			return selection
+		} finally { unlock() }
 	}
 
 	async function changeProjectsPath() {
@@ -324,6 +338,7 @@ export function viewModel() {
 		reportIssue,
 		loadModels,
 		selectModel,
+		saveQwenDirectory,
 		changeProjectsPath,
 		resetProjectsPath,
 		defaultProjectsPath,

@@ -83,6 +83,13 @@ export function readConfig<T>(key: string, fallback: T): T {
 	return cache.has(key) ? (cache.get(key) as T) : fallback
 }
 
+/** Publish keys only after a native command has successfully saved them. Do not write them again. */
+export function acceptSavedConfig(values: Record<string, unknown>) {
+	const changed = Object.entries(values).filter(([key, value]) => !cache.has(key) || !configValuesEqual(cache.get(key), value))
+	for (const [key, value] of changed) cache.set(key, value)
+	for (const [key] of changed) notify(key)
+}
+
 export function writeConfig<T>(key: string, value: T) {
 	if (cache.has(key) && configValuesEqual(cache.get(key), value)) return
 	cache.set(key, value)

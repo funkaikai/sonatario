@@ -17,6 +17,8 @@ export const CONFIG_KEYS = {
 
 	// Model
 	modelPath: 'model.path',
+	/** Registered existing Qwen directory, which may live outside the default model folder. */
+	qwenModelPath: 'model.qwenPath',
 	modelDisplayNames: 'model.displayNames',
 	gpuDevice: 'model.gpuDevice',
 	noGpu: 'model.noGpu',

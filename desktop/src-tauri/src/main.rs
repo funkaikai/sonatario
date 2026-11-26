@@ -172,6 +172,7 @@ async fn main() -> Result<()> {
             cmd::download::check_model_files,
             cmd::download::cleanup_partial_downloads,
             qwen::qwen_model_status,
+            qwen::qwen_save_local_model,
             qwen::list_qwen_models,
             qwen::download_qwen_model,
             cmd::server_cmd::load_model,

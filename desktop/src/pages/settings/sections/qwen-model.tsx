@@ -17,7 +17,7 @@ async function checkedStatus() {
 	} finally { clearTimeout(timer) }
 }
 
-export function QwenModelSection({ vm, onBusyChange }: { vm: SettingsViewModel; onBusyChange: (busy: boolean) => void }) {
+export function QwenModelSection({ vm, onBusyChange, disabled = false }: { vm: SettingsViewModel; onBusyChange: (busy: boolean) => void; disabled?: boolean }) {
 	const [status, setStatus] = useState<QwenModelStatus | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const [phase, setPhase] = useState<'download' | 'select' | null>(null)
@@ -60,7 +60,7 @@ export function QwenModelSection({ vm, onBusyChange }: { vm: SettingsViewModel; 
 	}, [vm.models, checkRevision])
 
 	async function useModel(repair = false) {
-		if (isModelLocked() || busy.current || progressToast.open || (selected && !repair)) return
+		if (disabled || isModelLocked() || busy.current || progressToast.open || (selected && !repair)) return
 		busy.current = true
 		cancelRequested.current = false
 		onBusyChange(true)
@@ -149,7 +149,7 @@ export function QwenModelSection({ vm, onBusyChange }: { vm: SettingsViewModel; 
 						) : (
 							<Button type="button" variant="outline" size="sm"
 								onClick={() => { if (!status) setCheckRevision((value) => value + 1); else void useModel() }}
-								disabled={(!status && checking) || progressToast.open || modelLocked}>
+								disabled={disabled || (!status && checking) || progressToast.open || modelLocked}>
 								{checking && !status ? <Loader2 className="h-4 w-4 animate-spin" /> : status?.installed ? <Check className="h-4 w-4" /> : error || status?.reason ? <RefreshCw className="h-4 w-4" /> : <Download className="h-4 w-4" />}
 								{checking && !status ? '正在检查…' : !status ? '重试检查' : status.installed ? '使用此模型' : error || status.reason ? '重新下载并使用' : '下载并使用'}
 							</Button>
@@ -159,7 +159,7 @@ export function QwenModelSection({ vm, onBusyChange }: { vm: SettingsViewModel; 
 								label="校验并修复"
 								icon={<RefreshCw className="h-4 w-4" />}
 								onClick={() => useModel(true)}
-								disabled={progressToast.open || modelLocked}
+								disabled={disabled || progressToast.open || modelLocked}
 							/>
 						)}
 					</>
