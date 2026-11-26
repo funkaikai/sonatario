@@ -99,13 +99,14 @@ export function viewModel() {
 	}
 
 	async function loadModels() {
+		const selectedPath = latestPreference.current.modelPath
 		const installed = await listInstalledModels()
 		const found = installed.filter((model) => model.valid)
 		setModels(found)
 		setCorruptModels(installed.filter((model) => !model.valid))
 		// A file that fails its integrity check is not a model the app can select, even though it
 		// sits in the folder with the right extension.
-		if (latestPreference.current.modelPath && !found.some((model) => model.path === latestPreference.current.modelPath)) {
+		if (selectedPath && latestPreference.current.modelPath === selectedPath && !found.some((model) => model.path === selectedPath)) {
 			preference.setModelPath(null)
 		}
 	}
