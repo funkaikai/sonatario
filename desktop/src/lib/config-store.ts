@@ -21,6 +21,24 @@ let store: Store | null = null
 const cache = new Map<string, unknown>()
 const listeners = new Map<string, Set<() => void>>()
 
+/** Rust may reorder JSON object keys; their order is not a preference change. */
+export function configValuesEqual(left: unknown, right: unknown): boolean {
+	if (Object.is(left, right)) return true
+	if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false
+	if (Array.isArray(left) || Array.isArray(right)) {
+		return (
+			Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((value, index) => configValuesEqual(value, right[index]))
+		)
+	}
+	const leftRecord = left as Record<string, unknown>
+	const rightRecord = right as Record<string, unknown>
+	const keys = Object.keys(leftRecord)
+	return (
+		keys.length === Object.keys(rightRecord).length &&
+		keys.every((key) => Object.prototype.hasOwnProperty.call(rightRecord, key) && configValuesEqual(leftRecord[key], rightRecord[key]))
+	)
+}
+
 function notify(key: string) {
 	for (const listener of listeners.get(key) ?? []) listener()
 }
@@ -32,6 +50,7 @@ export async function loadConfigStore() {
 		store = await load(config.storeFilename, { autoSave: 300, defaults: {} })
 		for (const [key, value] of await store.entries()) cache.set(key, value)
 		await store.onChange((key, value) => {
+			if (configValuesEqual(cache.get(key), value) && cache.has(key) === (value !== undefined)) return
 			if (value === undefined) cache.delete(key)
 			else cache.set(key, value)
 			notify(key)
@@ -47,21 +66,32 @@ export async function loadConfigStore() {
 function applyExternalConfig(next: Record<string, unknown> | null) {
 	const incoming = next ?? {}
 	const keys = new Set([...cache.keys(), ...Object.keys(incoming)])
+	const changed: string[] = []
 	for (const key of keys) {
 		const before = cache.get(key)
 		const after = incoming[key]
-		if (JSON.stringify(before) === JSON.stringify(after)) continue
+		if (configValuesEqual(before, after) && cache.has(key) === (key in incoming)) continue
 		if (key in incoming) cache.set(key, after)
 		else cache.delete(key)
-		notify(key)
+		changed.push(key)
 	}
+	// Consumers that read related keys must see the entire new file, never a partial update.
+	for (const key of changed) notify(key)
 }
 
 export function readConfig<T>(key: string, fallback: T): T {
 	return cache.has(key) ? (cache.get(key) as T) : fallback
 }
 
+/** Publish keys only after a native command has successfully saved them. Do not write them again. */
+export function acceptSavedConfig(values: Record<string, unknown>) {
+	const changed = Object.entries(values).filter(([key, value]) => !cache.has(key) || !configValuesEqual(cache.get(key), value))
+	for (const [key, value] of changed) cache.set(key, value)
+	for (const [key] of changed) notify(key)
+}
+
 export function writeConfig<T>(key: string, value: T) {
+	if (cache.has(key) && configValuesEqual(cache.get(key), value)) return
 	cache.set(key, value)
 	notify(key)
 	// Fire and forget, like the old localStorage write: the screen must not wait on the disk.

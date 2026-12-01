@@ -11,6 +11,7 @@ import { Switch } from '~/components/ui/switch'
 import { SettingsGroup, SettingsNote, SettingsRow } from './shared'
 import { Button } from '~/components/ui/button'
 import { PhoneIllustration, PhonePairingPanel } from './phone-pairing'
+import { Input } from '~/components/ui/input'
 
 /* -------------------------------------------------------------------------- */
 /*  Phone handoff settings                                                     */
@@ -37,6 +38,8 @@ interface HandoffStatusPayload {
 	pairingId?: string | null
 	pairing_id?: string | null
 	devices?: PairedDevice[]
+	pageUrl?: string | null
+	realtimeReady?: boolean
 }
 
 interface HandoffStatus {
@@ -45,6 +48,8 @@ interface HandoffStatus {
 	pairingUrl: string | null
 	pairingId: string | null
 	devices: PairedDevice[]
+	pageUrl: string | null
+	realtimeReady: boolean
 }
 
 interface HandoffActivity {
@@ -55,7 +60,7 @@ interface HandoffActivity {
 	saved_path?: string | null
 }
 
-const OFF: HandoffStatus = { enabled: false, endpointId: null, pairingUrl: null, pairingId: null, devices: [] }
+const OFF: HandoffStatus = { enabled: false, endpointId: null, pairingUrl: null, pairingId: null, devices: [], pageUrl: null, realtimeReady: false }
 
 function normalizeStatus(payload: HandoffStatusPayload): HandoffStatus {
 	return {
@@ -64,6 +69,8 @@ function normalizeStatus(payload: HandoffStatusPayload): HandoffStatus {
 		pairingUrl: payload.pairingUrl ?? payload.pairing_url ?? null,
 		pairingId: payload.pairingId ?? payload.pairing_id ?? null,
 		devices: payload.devices ?? [],
+		pageUrl: payload.pageUrl ?? null,
+		realtimeReady: payload.realtimeReady ?? false,
 	}
 }
 
@@ -102,6 +109,8 @@ export function PhoneSection({ pairingOpen, onPairingChange }: { pairingOpen: bo
 	const [busy, setBusy] = useState(false)
 	const [activity, setActivity] = useState<HandoffActivity | null>(null)
 	const [copied, setCopied] = useState(false)
+	const [pageUrl, setPageUrl] = useState('')
+	const [pageSaved, setPageSaved] = useState(false)
 	const statusRef = useRef(status)
 	const navigationRef = useRef({ pairingOpen, onPairingChange, generation: 0 })
 	if (navigationRef.current.pairingOpen !== pairingOpen) navigationRef.current.generation += 1
@@ -126,6 +135,7 @@ export function PhoneSection({ pairingOpen, onPairingChange }: { pairingOpen: bo
 			if (mounted.current) {
 				statusRef.current = next
 				setStatus(next)
+				setPageUrl(next.pageUrl ?? '')
 			}
 			return next
 		})
@@ -237,7 +247,21 @@ export function PhoneSection({ pairingOpen, onPairingChange }: { pairingOpen: bo
 		}
 	}
 
-	const blurb = m.phoneHandoffInfo()
+	async function savePage() {
+		setBusy(true)
+		setError(null)
+		setPageSaved(false)
+		try {
+			await updateStatus('handoff_set_page_url', { pageUrl: pageUrl.trim() })
+			setPageSaved(true)
+		} catch (caught) {
+			handleError(caught)
+		} finally {
+			setBusy(false)
+		}
+	}
+
+	const blurb = '手机扫码配对后，边录音边显示文字。电脑通过阿里云百炼完成实时识别，手机无需安装应用。'
 
 	if (unavailable) {
 		return (
@@ -264,6 +288,23 @@ export function PhoneSection({ pairingOpen, onPairingChange }: { pairingOpen: bo
 					<p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">{blurb}</p>
 				</div>
 			</div>
+
+			<SettingsGroup title="实时转录服务">
+				<SettingsRow label="阿里云百炼" description="qwen-audio-3.1-asr-flash-streaming · 无需 OSS" clampDescription={false}>
+					<span className="text-xs text-muted-foreground">{status.realtimeReady ? '凭据已配置' : '需要配置'}</span>
+				</SettingsRow>
+				{!status.realtimeReady && <SettingsNote>请先在“转录 → 阿里云百炼”保存北京地域 API Key。电脑需保持运行并联网，云转录按百炼用量计费。</SettingsNote>}
+			</SettingsGroup>
+
+			<SettingsGroup title="手机网页">
+				<div className="space-y-3 px-4 py-3">
+					<label htmlFor="phone-page-url" className="text-sm">HTTPS 网页地址</label>
+					<Input id="phone-page-url" type="url" placeholder="https://你的域名/phone/" value={pageUrl} disabled={busy || status.enabled} onChange={(event) => { setPageUrl(event.target.value); setPageSaved(false) }} />
+					<p className="text-xs leading-relaxed text-muted-foreground">部署本产品的手机网页后填写地址。尚未部署时，无法使用手机扫码；本机开发可填 http://localhost:8088。更换地址前请关闭手机录音。</p>
+					<Button variant="outline" size="sm" disabled={busy || status.enabled} onClick={savePage}>保存网页地址</Button>
+					{pageSaved && <p role="status" className="text-xs text-muted-foreground">网页地址已保存，尚未验证页面能否访问。</p>}
+				</div>
+			</SettingsGroup>
 
 			<div className="space-y-2">
 				<div className="px-1">
@@ -349,7 +390,7 @@ export function PhoneSection({ pairingOpen, onPairingChange }: { pairingOpen: bo
 
 			<p className="flex items-start gap-2 px-1 text-xs leading-relaxed text-muted-foreground">
 				<ShieldCheck aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-				{m.phoneHandoffRelayNote()}
+				手机音频通过端到端加密连接传给电脑，浏览器连接可能使用中继。电脑再把音频发送给百炼；API Key 仅保留在电脑。离开录音页面或锁屏可能中断采集。
 			</p>
 		</div>
 	)

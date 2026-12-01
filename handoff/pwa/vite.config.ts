@@ -3,17 +3,16 @@ import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
 /**
- * The PWA is deployed inside the Vibe website's GitHub Pages artifact, at
- * `https://thewh1teagle.github.io/vibe/phone/`. Nothing in the app may assume
- * it lives at the domain root: every runtime URL is rebased on
+ * The deployable PWA uses relative URLs so it can be hosted at the user's
+ * own HTTPS origin or subpath. Every runtime URL is rebased on
  * `import.meta.env.BASE_URL`, and the manifest/service worker use relative
  * paths so they resolve against wherever they happen to be served from.
  *
- * `PWA_BASE` overrides the production base (must keep the leading and
- * trailing slash). The dev server stays at `/` so `http://localhost:8088/`
+ * `PWA_BASE` can override the production base. The dev server stays at `/`
+ * so `http://localhost:8088/`
  * works unchanged.
  */
-const PROD_BASE = process.env.PWA_BASE ?? '/vibe/phone/'
+const PROD_BASE = process.env.PWA_BASE ?? './'
 
 export default defineConfig(({ command }) => ({
 	base: command === 'serve' ? '/' : PROD_BASE,

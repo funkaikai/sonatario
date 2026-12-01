@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1070" viewBox="0 0 1800 1070" ><rect width="1800" height="1070" fill="#F2F1ED"/>
+		<text x="92" y="84" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" letter-spacing="3" fill="#646872">LOGO STUDIES / 01</text>
+		<text x="88" y="163" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="68" font-weight="500" letter-spacing="-2.8" fill="#20242D">Sonatario</text>
+		<defs><filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur stdDeviation="6"/></filter></defs><rect x="80" y="258" width="532" height="748" rx="25" fill="#FCFBF8" stroke="#CED8F0" stroke-width="2"/>
+			<text x="112" y="302" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" letter-spacing="1.8" font-weight="600" fill="#2858CB">A</text>
+			<g transform="translate(216 340) scale(1.015625)">
+		<rect x="10" y="14" width="236" height="236" rx="55" fill="#172644" opacity=".09" filter="url(#shadow)"/>
+		<rect x="10" y="8" width="236" height="236" rx="55" fill="#FCFBF8" stroke="#E4E4E1" stroke-width="1.2"/>
+		<path d="M64 9H192C222 9 245 32 245 62" fill="none" stroke="white" stroke-opacity=".85" stroke-width="1.8"/>
+		<g transform="translate(29 24) scale(0.7734375)" style="color:#2858CB"><defs><mask id="stream-cut-2" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="white"/><path d="M87 124C101 132 125 137 145 142C165 147 178 153 184 160" fill="none" stroke="black" stroke-width="5.5" stroke-linecap="round"/></mask></defs><g mask="url(#stream-cut-2)"><path d="M181 68C166 55 147 49 126 49C87 49 61 69 61 98C61 123 79 138 110 146L146 155C160 159 168 164 168 172C168 183 155 191 137 191C117 191 100 184 84 170L61 195C80 214 107 225 136 225C178 225 207 204 207 172C207 146 189 131 156 123L121 114C107 110 99 106 99 98C99 88 111 81 127 81C145 81 160 87 174 99L197 75L181 68Z" fill="currentColor"/></g></g>
+	</g>
+			<text x="346" y="661" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="42" font-weight="500" letter-spacing="-1.3" fill="#20242D">Sonatario</text>
+			<path d="M112 735H580" stroke="#E6E5E1"/>
+			<text x="112" y="779" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="500" fill="#858892">THE SYMBOL</text>
+			<g transform="translate(106 800) scale(0.421875)" style="color:#2858CB"><defs><mask id="stream-cut-3" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="white"/><path d="M87 124C101 132 125 137 145 142C165 147 178 153 184 160" fill="none" stroke="black" stroke-width="5.5" stroke-linecap="round"/></mask></defs><g mask="url(#stream-cut-3)"><path d="M181 68C166 55 147 49 126 49C87 49 61 69 61 98C61 123 79 138 110 146L146 155C160 159 168 164 168 172C168 183 155 191 137 191C117 191 100 184 84 170L61 195C80 214 107 225 136 225C178 225 207 204 207 172C207 146 189 131 156 123L121 114C107 110 99 106 99 98C99 88 111 81 127 81C145 81 160 87 174 99L197 75L181 68Z" fill="currentColor"/></g></g>
+			<g transform="translate(236 820) scale(0.25)" style="color:#262A32"><defs><mask id="stream-cut-4" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="white"/><path d="M87 124C101 132 125 137 145 142C165 147 178 153 184 160" fill="none" stroke="black" stroke-width="5.5" stroke-linecap="round"/></mask></defs><g mask="url(#stream-cut-4)"><path d="M181 68C166 55 147 49 126 49C87 49 61 69 61 98C61 123 79 138 110 146L146 155C160 159 168 164 168 172C168 183 155 191 137 191C117 191 100 184 84 170L61 195C80 214 107 225 136 225C178 225 207 204 207 172C207 146 189 131 156 123L121 114C107 110 99 106 99 98C99 88 111 81 127 81C145 81 160 87 174 99L197 75L181 68Z" fill="currentColor"/></g></g>
+			<rect x="326" y="809" width="88" height="88" rx="19" fill="#252A34"/>
+			<g transform="translate(338 821) scale(0.25)" style="color:#FFFFFF"><defs><mask id="stream-cut-5" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="white"/><path d="M87 124C101 132 125 137 145 142C165 147 178 153 184 160" fill="none" stroke="black" stroke-width="5.5" stroke-linecap="round"/></mask></defs><g mask="url(#stream-cut-5)"><path d="M181 68C166 55 147 49 126 49C87 49 61 69 61 98C61 123 79 138 110 146L146 155C160 159 168 164 168 172C168 183 155 191 137 191C117 191 100 184 84 170L61 195C80 214 107 225 136 225C178 225 207 204 207 172C207 146 189 131 156 123L121 114C107 110 99 106 99 98C99 88 111 81 127 81C145 81 160 87 174 99L197 75L181 68Z" fill="currentColor"/></g></g>
+			<g transform="translate(469 842) scale(0.09375)" style="color:#2858CB"><defs><mask id="stream-cut-6" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="white"/><path d="M87 124C101 132 125 137 145 142C165 147 178 153 184 160" fill="none" stroke="black" stroke-width="5.5" stroke-linecap="round"/></mask></defs><g mask="url(#stream-cut-6)"><path d="M181 68C166 55 147 49 126 49C87 49 61 69 61 98C61 123 79 138 110 146L146 155C160 159 168 164 168 172C168 183 155 191 137 191C117 191 100 184 84 170L61 195C80 214 107 225 136 225C178 225 207 204 207 172C207 146 189 131 156 123L121 114C107 110 99 106 99 98C99 88 111 81 127 81C145 81 160 87 174 99L197 75L181 68Z" fill="currentColor"/></g></g>
+			<g transform="translate(538 846) scale(0.0625)" style="color:#2858CB"><defs><mask id="stream-cut-7" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="white"/><path d="M87 124C101 132 125 137 145 142C165 147 178 153 184 160" fill="none" stroke="black" stroke-width="5.5" stroke-linecap="round"/></mask></defs><g mask="url(#stream-cut-7)"><path d="M181 68C166 55 147 49 126 49C87 49 61 69 61 98C61 123 79 138 110 146L146 155C160 159 168 164 168 172C168 183 155 191 137 191C117 191 100 184 84 170L61 195C80 214 107 225 136 225C178 225 207 204 207 172C207 146 189 131 156 123L121 114C107 110 99 106 99 98C99 88 111 81 127 81C145 81 160 87 174 99L197 75L181 68Z" fill="currentColor"/></g></g>
+			<text x="481" y="921" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11" fill="#92959B">24 px</text>
+			<text x="546" y="921" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11" fill="#92959B">16 px</text><rect x="634" y="258" width="532" height="748" rx="25" fill="#FCFBF8" stroke="#E4E3DF" stroke-width="1"/>
+			<text x="666" y="302" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" letter-spacing="1.8" font-weight="600" fill="#32675F">B</text>
+			<g transform="translate(770 340) scale(1.015625)">
+		<rect x="10" y="14" width="236" height="236" rx="55" fill="#172644" opacity=".09" filter="url(#shadow)"/>
+		<rect x="10" y="8" width="236" height="236" rx="55" fill="#FCFBF8" stroke="#E4E4E1" stroke-width="1.2"/>
+		<path d="M64 9H192C222 9 245 32 245 62" fill="none" stroke="white" stroke-opacity=".85" stroke-width="1.8"/>
+		<g transform="translate(29 24) scale(0.7734375)" style="color:#32675F"><g fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M52 93H60C68 93 68 66 79 66C92 66 89 121 103 121C114 121 113 93 125 93H204"/>
+		<path d="M52 145H204"/>
+		<path d="M52 193H163"/>
+	</g></g>
+	</g>
+			<text x="900" y="661" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="42" font-weight="500" letter-spacing="-1.3" fill="#20242D">Sonatario</text>
+			<path d="M666 735H1134" stroke="#E6E5E1"/>
+			<text x="666" y="779" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="500" fill="#858892">THE SYMBOL</text>
+			<g transform="translate(660 800) scale(0.421875)" style="color:#32675F"><g fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M52 93H60C68 93 68 66 79 66C92 66 89 121 103 121C114 121 113 93 125 93H204"/>
+		<path d="M52 145H204"/>
+		<path d="M52 193H163"/>
+	</g></g>
+			<g transform="translate(790 820) scale(0.25)" style="color:#262A32"><g fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M52 93H60C68 93 68 66 79 66C92 66 89 121 103 121C114 121 113 93 125 93H204"/>
+		<path d="M52 145H204"/>
+		<path d="M52 193H163"/>
+	</g></g>
+			<rect x="880" y="809" width="88" height="88" rx="19" fill="#252A34"/>
+			<g transform="translate(892 821) scale(0.25)" style="color:#FFFFFF"><g fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M52 93H60C68 93 68 66 79 66C92 66 89 121 103 121C114 121 113 93 125 93H204"/>
+		<path d="M52 145H204"/>
+		<path d="M52 193H163"/>
+	</g></g>
+			<g transform="translate(1023 842) scale(0.09375)" style="color:#32675F"><g fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M52 93H60C68 93 68 66 79 66C92 66 89 121 103 121C114 121 113 93 125 93H204"/>
+		<path d="M52 145H204"/>
+		<path d="M52 193H163"/>
+	</g></g>
+			<g transform="translate(1092 846) scale(0.0625)" style="color:#32675F"><g fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M52 93H60C68 93 68 66 79 66C92 66 89 121 103 121C114 121 113 93 125 93H204"/>
+		<path d="M52 145H204"/>
+		<path d="M52 193H163"/>
+	</g></g>
+			<text x="1035" y="921" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11" fill="#92959B">24 px</text>
+			<text x="1100" y="921" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11" fill="#92959B">16 px</text><rect x="1188" y="258" width="532" height="748" rx="25" fill="#FCFBF8" stroke="#E4E3DF" stroke-width="1"/>
+			<text x="1220" y="302" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" letter-spacing="1.8" font-weight="600" fill="#595279">C</text>
+			<g transform="translate(1324 340) scale(1.015625)">
+		<rect x="10" y="14" width="236" height="236" rx="55" fill="#172644" opacity=".09" filter="url(#shadow)"/>
+		<rect x="10" y="8" width="236" height="236" rx="55" fill="#FCFBF8" stroke="#E4E4E1" stroke-width="1.2"/>
+		<path d="M64 9H192C222 9 245 32 245 62" fill="none" stroke="white" stroke-opacity=".85" stroke-width="1.8"/>
+		<g transform="translate(29 24) scale(0.7734375)" style="color:#595279"><path d="M78 51H198V85H99L82 116L191 151L170 187L58 151L38 123Z" fill="currentColor"/>
+		<path d="M65 171H158L179 133L210 149L180 205H65Z" fill="currentColor"/></g>
+	</g>
+			<text x="1454" y="661" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="42" font-weight="500" letter-spacing="-1.3" fill="#20242D">Sonatario</text>
+			<path d="M1220 735H1688" stroke="#E6E5E1"/>
+			<text x="1220" y="779" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13" font-weight="500" fill="#858892">THE SYMBOL</text>
+			<g transform="translate(1214 800) scale(0.421875)" style="color:#595279"><path d="M78 51H198V85H99L82 116L191 151L170 187L58 151L38 123Z" fill="currentColor"/>
+		<path d="M65 171H158L179 133L210 149L180 205H65Z" fill="currentColor"/></g>
+			<g transform="translate(1344 820) scale(0.25)" style="color:#262A32"><path d="M78 51H198V85H99L82 116L191 151L170 187L58 151L38 123Z" fill="currentColor"/>
+		<path d="M65 171H158L179 133L210 149L180 205H65Z" fill="currentColor"/></g>
+			<rect x="1434" y="809" width="88" height="88" rx="19" fill="#252A34"/>
+			<g transform="translate(1446 821) scale(0.25)" style="color:#FFFFFF"><path d="M78 51H198V85H99L82 116L191 151L170 187L58 151L38 123Z" fill="currentColor"/>
+		<path d="M65 171H158L179 133L210 149L180 205H65Z" fill="currentColor"/></g>
+			<g transform="translate(1577 842) scale(0.09375)" style="color:#595279"><path d="M78 51H198V85H99L82 116L191 151L170 187L58 151L38 123Z" fill="currentColor"/>
+		<path d="M65 171H158L179 133L210 149L180 205H65Z" fill="currentColor"/></g>
+			<g transform="translate(1646 846) scale(0.0625)" style="color:#595279"><path d="M78 51H198V85H99L82 116L191 151L170 187L58 151L38 123Z" fill="currentColor"/>
+		<path d="M65 171H158L179 133L210 149L180 205H65Z" fill="currentColor"/></g>
+			<text x="1589" y="921" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11" fill="#92959B">24 px</text>
+			<text x="1654" y="921" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="11" fill="#92959B">16 px</text></svg>

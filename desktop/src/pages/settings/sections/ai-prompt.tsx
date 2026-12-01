@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
 import { PLACEHOLDERS, createClient, fillPrompt, presets, type AiSettings } from '~/lib/ai'
 import { Button } from '~/components/ui/button'
@@ -41,7 +41,29 @@ export function AiPromptSection({ vm, task }: { vm: SettingsViewModel; task: AiT
 	const valid = promptHasBody(settings.prompt, task)
 	const [textarea, setTextarea] = useState<HTMLTextAreaElement | null>(null)
 	const [sample, setSample] = useState<string>(() => m.aiTrySample())
-	const [trial, setTrial] = useState<{ status: 'running' } | { status: 'done'; text: string } | { status: 'error'; error: string } | null>(null)
+	const [trial, setTrial] = useState<
+		({ key: string } & ({ status: 'running' } | { status: 'done'; text: string } | { status: 'error'; error: string })) | null
+	>(null)
+	const key = JSON.stringify([task, ai.connection, settings.prompt, sample])
+	const currentKey = useRef(key)
+	currentKey.current = key
+	const running = useRef<{ key: string; controller: AbortController } | null>(null)
+	const visibleTrial = trial?.key === key ? trial : null
+
+	useEffect(() => {
+		if (running.current && running.current.key !== key) {
+			running.current.controller.abort()
+			running.current = null
+		}
+		setTrial(null)
+	}, [key])
+	useEffect(
+		() => () => {
+			running.current?.controller.abort()
+			running.current = null
+		},
+		[],
+	)
 
 	function insert(token: string) {
 		if (!textarea) return update({ prompt: settings.prompt + token, preset: 'custom' })
@@ -56,12 +78,21 @@ export function AiPromptSection({ vm, task }: { vm: SettingsViewModel; task: AiT
 	}
 
 	async function tryIt() {
-		setTrial({ status: 'running' })
+		if (running.current || !valid || !sample.trim()) return
+		const request = { key, controller: new AbortController() }
+		running.current = request
+		const isCurrent = () => running.current === request && !request.controller.signal.aborted && currentKey.current === request.key
+		setTrial({ key, status: 'running' })
 		try {
-			const text = await createClient(ai.connection).ask(fillPrompt(settings.prompt, { text: sample, transcript: sample, language: 'English' }))
-			setTrial({ status: 'done', text: text.trim() })
+			const text = await createClient(ai.connection).ask(
+				fillPrompt(settings.prompt, { text: sample, transcript: sample, language: 'English' }),
+				request.controller.signal,
+			)
+			if (isCurrent()) setTrial({ key, status: 'done', text: text.trim() })
 		} catch (error) {
-			setTrial({ status: 'error', error: String(error instanceof Error ? error.message : error) })
+			if (isCurrent()) setTrial({ key, status: 'error', error: String(error instanceof Error ? error.message : error) })
+		} finally {
+			if (running.current === request) running.current = null
 		}
 	}
 
@@ -99,9 +130,10 @@ export function AiPromptSection({ vm, task }: { vm: SettingsViewModel; task: AiT
 				</div>
 			</SettingsGroup>
 
-			<SettingsGroup title={m.llmPrompt()}>
+			<SettingsGroup title="任务提示词">
 				<div className="space-y-2 px-4 py-3">
 					<Textarea
+						aria-label="任务提示词"
 						ref={setTextarea}
 						value={settings.prompt}
 						onChange={(e) => update({ prompt: e.target.value, preset: 'custom' })}
@@ -127,6 +159,7 @@ export function AiPromptSection({ vm, task }: { vm: SettingsViewModel; task: AiT
 				<SettingsGroup title={m.aiTryIt()}>
 					<div className="space-y-2 px-4 py-3">
 						<Textarea
+							aria-label="听写测试文本"
 							value={sample}
 							onChange={(e) => setSample(e.target.value)}
 							className="min-h-[60px] w-full resize-y rounded-lg bg-muted/40 text-sm"
@@ -137,15 +170,17 @@ export function AiPromptSection({ vm, task }: { vm: SettingsViewModel; task: AiT
 								size="sm"
 								className="rounded-lg"
 								onClick={() => void tryIt()}
-								disabled={trial?.status === 'running' || !valid || !sample.trim()}>
-								{trial?.status === 'running' && <Spinner className="h-3.5 w-3.5" />}
+								disabled={visibleTrial?.status === 'running' || !valid || !sample.trim()}>
+								{visibleTrial?.status === 'running' && <Spinner className="h-3.5 w-3.5" />}
 								{m.aiTryIt()}
 							</Button>
 						</div>
-						{trial?.status === 'done' && (
-							<p className="rounded-lg border border-border/60 bg-card px-3 py-2 text-sm whitespace-pre-wrap">{trial.text || m.aiTryEmpty()}</p>
+						{visibleTrial?.status === 'done' && (
+							<p className="rounded-lg border border-border/60 bg-card px-3 py-2 text-sm whitespace-pre-wrap">
+								{visibleTrial.text || m.aiTryEmpty()}
+							</p>
 						)}
-						{trial?.status === 'error' && <pre className="text-xs break-all whitespace-pre-wrap text-destructive">{trial.error}</pre>}
+						{visibleTrial?.status === 'error' && <pre className="text-xs break-all whitespace-pre-wrap text-destructive">{visibleTrial.error}</pre>}
 					</div>
 				</SettingsGroup>
 			)}

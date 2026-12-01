@@ -1,0 +1,50 @@
+.vibe-reading-mark {
+	background: transparent;
+	color: inherit;
+	border-radius: 0.15em;
+	box-decoration-break: clone;
+	-webkit-box-decoration-break: clone;
+}
+.vibe-reading-mark[data-reading-color='red'] { color: #c62828; }
+.vibe-reading-mark[data-reading-color='yellow'] { color: #966100; }
+.vibe-reading-mark[data-reading-color='green'] { color: #237a40; }
+.vibe-reading-mark[data-reading-color='blue'] { color: #245cc5; }
+.vibe-reading-mark[data-reading-color='pink'] { color: #ac2774; }
+.dark .vibe-reading-mark[data-reading-color='red'] { color: #ff9696; }
+.dark .vibe-reading-mark[data-reading-color='yellow'] { color: #efd070; }
+.dark .vibe-reading-mark[data-reading-color='green'] { color: #85d99d; }
+.dark .vibe-reading-mark[data-reading-color='blue'] { color: #93bbff; }
+.dark .vibe-reading-mark[data-reading-color='pink'] { color: #f4a3d0; }
+.vibe-reading-search { outline: 1px solid #d59b19; background-color: #fef0a5; }
+.dark .vibe-reading-search { background-color: #6d571d; }
+.vibe-reading-toolbar {
+	position: fixed;
+	user-select: none;
+	-webkit-user-select: none;
+	z-index: 60;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 5px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--background);
+	color: var(--foreground);
+	box-shadow: 0 4px 18px #00000015;
+}
+.vibe-reading-tool {
+	display: inline-flex;
+	width: 32px;
+	height: 32px;
+	align-items: center;
+	justify-content: center;
+	border-radius: 7px;
+	cursor: pointer;
+}
+.vibe-reading-tool:hover, .vibe-reading-tool[aria-pressed='true'] { background: var(--muted); }
+.vibe-reading-tool:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.vibe-reading-swatch { display: block; width: 20px; height: 20px; border-radius: 50%; border: 1px solid #00000010; }
+.vibe-reading-swatch[data-reading-color='red'] { background: #c62828; }
+.vibe-reading-swatch[data-reading-color='green'] { background: #237a40; }
+.vibe-reading-swatch[data-reading-color='blue'] { background: #245cc5; }
+.vibe-reading-swatch[data-reading-color='pink'] { background: #ac2774; }

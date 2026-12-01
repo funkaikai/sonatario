@@ -20,6 +20,9 @@ pub const MAX_AUDIO_BYTES: u64 = 512 * 1024 * 1024;
 /// What the phone is asking for. Absent means [`OP_TRANSCRIBE`].
 pub const OP_TRANSCRIBE: &str = "transcribe";
 
+/// Live PCM16 audio; closing the phone's send stream asks for the final tail.
+pub const OP_REALTIME: &str = "realtime";
+
 /// Exchange a one-use QR invitation for a dedicated device credential.
 pub const OP_PAIR: &str = "pair";
 
@@ -49,10 +52,14 @@ pub struct HandoffHeader {
     /// Original file name, used only to pick a temp-file extension.
     #[serde(default)]
     pub filename: Option<String>,
-    /// Content type reported by the phone. Informational.
-    #[allow(dead_code)]
+    /// Informational for file transfers; realtime requires `audio/pcm`.
     #[serde(default)]
     pub mime: Option<String>,
+    /// Required for realtime; a file transfer continues to negotiate its container.
+    #[serde(default, rename = "sampleRate")]
+    pub sample_rate: Option<u32>,
+    #[serde(default)]
+    pub channels: Option<u16>,
     /// Whisper language code, or `None` for auto-detect.
     #[serde(default)]
     pub lang: Option<String>,
@@ -92,20 +99,27 @@ pub enum HandoffEvent {
         /// So the phone can refuse an oversized recording before spending the
         /// user's cellular data pushing it through a relay.
         max_audio_bytes: u64,
+        /// Additive flag: older phones can ignore the realtime operation.
+        realtime: bool,
     },
     /// Transcription progress, 0-100.
     Progress { progress: i32 },
     /// A transcript segment. `start`/`stop` are centiseconds, matching
-    /// Vibe's `Segment` type.
+    /// Sonatario's `Segment` type.
     Segment {
         start: i64,
         stop: i64,
         text: String,
         speaker: Option<i32>,
     },
+    /// Replace the complete displayed state; partial text is never committed.
+    Realtime {
+        segments: Vec<crate::transcript::Segment>,
+        partial: String,
+    },
     /// Terminal success. `saved_path` is where the desktop kept the recording:
     /// the audio only ever existed on the phone until now, so it is saved like any
-    /// other Vibe recording rather than thrown away.
+    /// other Sonatario recording rather than thrown away.
     #[serde(rename_all = "camelCase")]
     Done {
         text: String,
@@ -146,6 +160,7 @@ impl HandoffEvent {
             language_detection: false,
             translation: false,
             max_audio_bytes: MAX_AUDIO_BYTES,
+            realtime: false,
         }
     }
 
@@ -180,6 +195,8 @@ pub struct HandoffCompletion {
     /// The language actually used, or `None` for auto-detect.
     pub language: Option<String>,
     pub model_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transcription_source: Option<serde_json::Value>,
 }
 
 /// Payload of the `handoff_activity` Tauri event emitted to the main window.
@@ -203,6 +220,8 @@ pub struct HandoffActivity {
     pub language: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transcription_source: Option<serde_json::Value>,
 }
 
 impl HandoffActivity {
@@ -215,6 +234,7 @@ impl HandoffActivity {
             segments: None,
             language: None,
             model_path: None,
+            transcription_source: None,
         }
     }
 
@@ -227,6 +247,7 @@ impl HandoffActivity {
             segments: Some(completion.segments),
             language: completion.language,
             model_path: completion.model_path,
+            transcription_source: completion.transcription_source,
         }
     }
 }
@@ -262,6 +283,7 @@ mod tests {
             language_detection: true,
             translation: true,
             max_audio_bytes: MAX_AUDIO_BYTES,
+            realtime: false,
         }
         .to_line();
         assert!(line.ends_with('\n'));
@@ -379,6 +401,7 @@ mod tests {
             }],
             language: Some("he".to_string()),
             model_path: Some("/models/ggml-medium.bin".to_string()),
+            transcription_source: None,
         }))
         .unwrap();
         assert_eq!(parsed["state"], "done");
@@ -409,6 +432,7 @@ mod tests {
             segments: Vec::new(),
             language: None,
             model_path: None,
+            transcription_source: None,
         }))
         .unwrap();
         assert!(parsed.get("language").is_none());

@@ -1,7 +1,7 @@
 import { cn } from '~/lib/style'
 
 /**
- * Marks of the agent runtimes Vibe can install its skill for. Inlined rather than fetched, so
+ * Marks of the agent runtimes Sonatario can install its skill for. Inlined rather than fetched, so
  * they still draw offline.
  *
  * The Anthropic glyph keeps its brand orange; the Codex mark is the plate-less variant, which has

@@ -23,7 +23,7 @@ export function InstallHint({ variant }: Props) {
 			<div className="flex items-start gap-3">
 				<Smartphone className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
 				<div className="min-w-0 flex-1">
-					<p className="text-sm font-medium">Add Vibe Phone to your home screen</p>
+					<p className="text-sm font-medium">Add Sonatario Phone to your home screen</p>
 
 					{mode === 'ios-manual' ? (
 						<p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">

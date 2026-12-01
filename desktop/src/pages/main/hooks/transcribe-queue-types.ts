@@ -2,27 +2,58 @@ import type { NamedPath, ProjectSource } from '~/lib/types'
 import type { Segment, SpeakerNames } from '~/lib/transcript'
 import type { AiThreadEntry, TranscriptRecord } from '~/lib/transcripts-store'
 import type { AutoExportResult } from '~/lib/auto-export'
+import type { ReadingDraft } from '~/lib/ai/reading-draft'
+import type { ReadingAnnotation } from '~/lib/reading-annotations'
 import type { Preference } from '~/providers/preference'
+import type { TranscriptionSource } from '~/lib/transcription-source'
+import type { CollectionMembership } from '~/lib/media-collection'
+import type { MediaPlanningSkillIdentity } from '~/lib/media-planning-skill'
+import type { SubtitlePayload } from '~/lib/media-subtitles'
+import type { NoteDocument } from '~/lib/notes'
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
 
 /** One transcription input. `projectName` re-runs an existing project under the title it already has. */
 export interface EnqueueItem extends NamedPath {
+	/** Composer item that produced this input, retained only for the current session. */
+	inputId?: string
 	/** Title of the project this input came from; used verbatim, without a source prefix. */
 	projectName?: string
 	sourceUrl?: string
+	collection?: CollectionMembership
+	planningSkill?: MediaPlanningSkillIdentity
+	/** Already validated platform subtitles; never supplied by a media re-transcription. */
+	subtitle?: SubtitlePayload
+	/** This submission keeps video and generates an illustrated note after transcription. */
+	generateIllustrations?: boolean
 }
 
 export interface Job {
 	id: string
+	/** Composer lineage for the current session; never saved in the project. */
+	inputId?: string
 	name: string
 	path: string
+	/** Session-only request; reopening a saved project never triggers new work. */
+	generateIllustrations?: boolean
+	/** Initial persistence is moving the staged media into its project. */
+	savingMedia?: boolean
+	/** Project creation time, retained across saving and reopening. ISO 8601. */
+	createdAt?: string
 	/** Origin of this newly created project. */
 	source?: ProjectSource
 	sourceUrl?: string
+	collection?: CollectionMembership
+	planningSkill?: MediaPlanningSkillIdentity
 	modelPath?: string | null
+	transcriptionSource?: TranscriptionSource
+	cloudRequestId?: string
+	cloudStage?: string
+	cloudProgress?: number | null
 	language?: string
 	status: JobStatus
+	/** Cancellation is pending only for this task. */
+	cancelling?: boolean
 	/** 0..100, only meaningful while running */
 	progress: number
 	segments: Segment[]
@@ -37,6 +68,12 @@ export interface Job {
 	summary?: string
 	/** Questions asked about this transcript and their answers, oldest first. */
 	thread?: AiThreadEntry[]
+	/** Readable prose produced by the bundled proofreading rules. */
+	readingDraft?: ReadingDraft
+	/** Personal note content is never overwritten by transcription or proofreading. */
+	note?: NoteDocument
+	/** An explicit note edit has not yet reached the local project file. Session-only. */
+	noteUnsaved?: boolean
 	/** Names the user gave the diarized speakers, by zero-based speaker index. */
 	speakerNames?: SpeakerNames
 	/** What auto-export did with this transcript, when it ran. */
@@ -74,11 +111,11 @@ export interface TranscribeQueue {
 	isAborting: boolean
 	hasResults: boolean
 	selectJob: (id: string) => void
-	enqueue: (files: EnqueueItem[], snapshot?: Preference) => void
+	enqueue: (files: EnqueueItem[], snapshot?: Preference, selectFirst?: boolean) => void
 	/** Transcribe the media already attached to a hydrated project with no transcript. */
 	transcribeJob: (jobId: string) => void
 	/**
-	 * Replace the session with a transcript loaded from the store, shown as a finished job.
+	 * Open a saved transcript alongside existing jobs, reusing it when already loaded.
 	 * `audioPath` is the media copy kept in the project folder, when it still has one; it becomes the
 	 * job's path so the player keeps working after the original file moved away.
 	 */
@@ -93,12 +130,21 @@ export interface TranscribeQueue {
 	setJobSummary: (jobId: string, summary: string) => void
 	/** Replace the question-and-answer thread of a job. Persists like the summary. */
 	setJobThread: (jobId: string, thread: AiThreadEntry[]) => void
+	/** Accept a completed draft only while it still matches the current source. */
+	setJobReadingDraft: (jobId: string, draft: ReadingDraft) => void
+	setJobReadingAnnotations: (jobId: string, text: string, annotations: ReadingAnnotation[]) => Promise<boolean>
+	setJobNote: (jobId: string, note: NoteDocument | ((job: Job) => NoteDocument)) => Promise<boolean>
 	/** Name one diarized speaker; an empty name restores "Speaker N". Persists like the segment edits. */
 	setSpeakerName: (jobId: string, speaker: number, name: string) => void
 	/** Attribute one line to a speaker: a line diarization missed, or one it got wrong. */
 	setSegmentSpeaker: (jobId: string, segmentIndex: number, speaker: number) => void
 	cancelCurrent: () => void
+	cancelJob: (jobId: string) => void
+	/** Cancel one fixed set atomically before scheduling any other queued work. */
+	cancelJobs: (jobIds: string[]) => void
 	cancelAll: () => void
+	/** Show a fresh input without discarding background work. */
+	openComposer: () => void
 	reset: () => void
 	/** Progress across a run of several files, null for a single file or when idle. */
 	batch: BatchProgress | null

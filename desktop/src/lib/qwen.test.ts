@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getFriendlyModelName, listInstalledModels, withoutUnsupportedOptions, type ModelCapabilities } from './model'
-import { isQwenModelPath } from './qwen'
+import { getQwenModelStatus, isQwenModelPath, saveLocalQwenModel } from './qwen'
+import { acceptSavedConfig, readConfig } from './config-store'
+import { CONFIG_KEYS } from './config-keys'
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), readDir: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
@@ -12,6 +14,7 @@ const qwen = { name: 'Qwen3-ASR-1.7B', path: '/models/Qwen3-ASR-1.7B', valid: tr
 
 beforeEach(() => {
 	vi.resetAllMocks()
+	acceptSavedConfig({ [CONFIG_KEYS.qwenModelPath]: null, [CONFIG_KEYS.modelPath]: null, [CONFIG_KEYS.transcriptionService]: 'local' })
 	mocks.readDir.mockResolvedValue([
 		{ name: whisper.name, isFile: true },
 		{ name: qwen.name, isFile: false },
@@ -25,6 +28,28 @@ beforeEach(() => {
 })
 
 describe('Qwen model management', () => {
+	it('persists an external model only after native validation and disk save succeed', async () => {
+		const selected = { path: '/volumes/chinese-speech', metadata: { capabilities: { engine: 'qwen3-asr' } } }
+		mocks.invoke.mockResolvedValue(selected)
+		await expect(saveLocalQwenModel(selected.path)).resolves.toEqual(selected)
+		expect(mocks.invoke).toHaveBeenCalledWith('qwen_save_local_model', { modelPath: selected.path })
+		expect(readConfig(CONFIG_KEYS.modelPath, null)).toBe(selected.path)
+		expect(isQwenModelPath(selected.path)).toBe(true)
+		expect(readConfig(CONFIG_KEYS.transcriptionService, null)).toBe('local')
+	})
+	it('preserves the previous persisted selection when validation or saving fails', async () => {
+		acceptSavedConfig({ [CONFIG_KEYS.qwenModelPath]: '/old/model', [CONFIG_KEYS.modelPath]: '/old/model', [CONFIG_KEYS.transcriptionService]: 'aliyun' })
+		mocks.invoke.mockRejectedValue(new Error('hash mismatch'))
+		await expect(saveLocalQwenModel('/new/model')).rejects.toThrow('hash mismatch')
+		expect(readConfig(CONFIG_KEYS.modelPath, null)).toBe('/old/model')
+		expect(readConfig(CONFIG_KEYS.transcriptionService, null)).toBe('aliyun')
+	})
+	it('can inspect a directory before saving it without changing the selected model', async () => {
+		mocks.invoke.mockResolvedValue({ path: '/external/model', installed: true, reason: null })
+		await getQwenModelStatus('/external/model')
+		expect(mocks.invoke).toHaveBeenCalledWith('qwen_model_status', { modelPath: '/external/model' })
+		expect(readConfig(CONFIG_KEYS.modelPath, null)).toBeNull()
+	})
 	it('lists a Qwen directory alongside file models and preserves the explicit folder', async () => {
 		const models = await listInstalledModels('/models')
 		expect(models).toContainEqual(whisper)

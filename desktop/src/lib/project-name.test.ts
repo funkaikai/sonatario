@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoProjectName, projectExportFilename } from './project-name'
+import { autoProjectName, projectDisplayName, projectExportFilename } from './project-name'
 
 describe('autoProjectName', () => {
 	it.each([
@@ -16,6 +16,18 @@ describe('autoProjectName', () => {
 
 	it('preserves dots that are not supported media extensions', () => {
 		expect(autoProjectName('meeting.notes')).toBe('File-meeting.notes')
+	})
+})
+
+describe('projectDisplayName', () => {
+	it.each([
+		['Url-视频标题', '视频标题'],
+		['File-本地采访', '本地采访'],
+		['Record-会议', '会议'],
+		['我的 File-说明', '我的 File-说明'],
+		['Url-', 'Url-'],
+	])('displays %s without losing a usable title', (name, expected) => {
+		expect(projectDisplayName(name)).toBe(expected)
 	})
 })
 

@@ -9,7 +9,7 @@ export interface DownloadedMedia {
 
 let installing: Promise<void> | null = null
 
-/** The app owns this tool; installation uses the existing official release downloader. */
+/** macOS supplies the downloader in the app bundle. Other platforms can install it on demand. */
 export async function ensureMediaDownloader(signal?: AbortSignal) {
 	if (signal?.aborted) throw new Error('已取消下载器准备')
 	if (await ytdlp.exists()) return
@@ -45,8 +45,8 @@ export async function ensureMediaDownloader(signal?: AbortSignal) {
 	}
 }
 
-export function downloadMedia(url: string, requestId: string) {
-	return invoke<DownloadedMedia>('download_media', { url, requestId })
+export function downloadMedia(url: string, requestId: string, preserveVideo?: boolean) {
+	return invoke<DownloadedMedia>('download_media', { url, requestId, ...(preserveVideo === true ? { preserveVideo: true } : {}) })
 }
 
 export async function cancelMediaDownload(requestId: string) {

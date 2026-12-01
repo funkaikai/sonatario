@@ -1,0 +1,26 @@
+[
+  {
+    "palette": "tide",
+    "primaryOnWhite": 5.0528702150160285,
+    "primaryOnPaper": 4.882858854994356,
+    "onDark": 10.408066001959298,
+    "iconStart": 6.1518528247519,
+    "iconEnd": 4.628026346033753
+  },
+  {
+    "palette": "iris",
+    "primaryOnWhite": 5.457038952002723,
+    "primaryOnPaper": 5.273428731585003,
+    "onDark": 9.494594732035864,
+    "iconStart": 7.035944571468848,
+    "iconEnd": 5.133002758427895
+  },
+  {
+    "palette": "clay",
+    "primaryOnWhite": 4.749922281991906,
+    "primaryOnPaper": 4.59010405734033,
+    "onDark": 8.703255872063183,
+    "iconStart": 5.73481640181023,
+    "iconEnd": 4.59010405734033
+  }
+]

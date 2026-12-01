@@ -17,7 +17,7 @@ tauri_nspanel::tauri_panel! {
     panel!(MeetingPromptPanel {
         config: {
             // WebKit needs a key-capable host to route clicks to form controls. The
-            // NonactivatingPanel style still prevents this from activating Vibe.
+            // NonactivatingPanel style still prevents this from activating Sonatario.
             can_become_key_window: true,
             can_become_main_window: false,
             is_floating_panel: true,
@@ -91,7 +91,7 @@ impl PromptLogic {
 
     fn recording_stopped(&mut self) {
         self.own_recordings = self.own_recordings.saturating_sub(1);
-        // Deliberately do not re-show: starting Vibe dismissed this mic session. A detector
+        // Deliberately do not re-show: starting Sonatario dismissed this mic session. A detector
         // observation of inactivity is the only event that clears dismissal.
     }
 
@@ -154,7 +154,7 @@ fn create_window(app: &tauri::AppHandle) -> Result<WebviewWindow, String> {
         .visible_on_all_workspaces(true)
         .focused(false)
         .focusable(false)
-        // The prompt intentionally does not activate Vibe. On macOS, WebKit otherwise
+        // The prompt intentionally does not activate Sonatario. On macOS, WebKit otherwise
         // discards the first click made while another app (the meeting) is active.
         .accept_first_mouse(true)
         .skip_taskbar(true)
@@ -326,8 +326,8 @@ fn stop_worker(app: &tauri::AppHandle) -> Result<(), String> {
     };
     let worker = {
         let mut inner = runtime.inner.lock().map_err(|error| error.to_string())?;
-        // Keep Vibe's own recording count across a disable/re-enable cycle. Otherwise enabling
-        // detection during an existing recording could prompt for Vibe's microphone session.
+        // Keep Sonatario's own recording count across a disable/re-enable cycle. Otherwise enabling
+        // detection during an existing recording could prompt for Sonatario's microphone session.
         inner.logic.reset_detection();
         inner.worker.take()
     };
@@ -343,7 +343,7 @@ pub fn initialize(app: &tauri::AppHandle) -> Result<(), String> {
     if app.try_state::<MeetingPromptRuntime>().is_none() {
         app.manage(MeetingPromptRuntime::default());
     }
-    // Build the interactive panel while Vibe is launching. It stays hidden and costs no detector
+    // Build the interactive panel while Sonatario is launching. It stays hidden and costs no detector
     // polling while the feature is disabled; retaining it is what lets macOS deliver clicks later
     // without activating the app or bringing the main window over the meeting.
     ensure_window(app)?;

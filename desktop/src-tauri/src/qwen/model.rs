@@ -72,6 +72,24 @@ pub fn validate(path: &Path) -> Result<()> {
     check_directory(path, &manifest()?, true)
 }
 
+/// A selected directory may live outside the download folder and need not keep its original name.
+/// Validate the actual files before returning the canonical path that will be persisted.
+pub fn local_selection(path: &Path) -> Result<(PathBuf, ModelMetadata)> {
+    let directory = validated_selection_path(path, &manifest()?)?;
+    let metadata = metadata(&directory)?;
+    Ok((directory, metadata))
+}
+
+fn validated_selection_path(path: &Path, manifest: &Manifest) -> Result<PathBuf> {
+    if !path.is_absolute() {
+        bail!("请选择 Qwen 模型的完整目录路径");
+    }
+    validate_directory_path(path)?;
+    let directory = path.canonicalize().context("无法读取所选 Qwen 模型目录")?;
+    check_directory(&directory, manifest, true)?;
+    Ok(directory)
+}
+
 pub fn check_directory(path: &Path, manifest: &Manifest, hashes: bool) -> Result<()> {
     validate_directory_path(path)?;
     let directory = path.canonicalize().context("无法读取 Qwen 模型目录")?;
@@ -170,6 +188,26 @@ mod tests {
     }
 
     #[test]
+    fn selects_an_external_directory_by_contents_and_returns_a_canonical_path() {
+        let (directory, manifest) = fixture(b"weights");
+        let selected = validated_selection_path(&directory.path().join("."), &manifest).unwrap();
+        assert_eq!(selected, directory.path().canonicalize().unwrap());
+        assert_ne!(selected.file_name().unwrap(), "Qwen3-ASR-1.7B");
+        std::fs::write(directory.path().join("model.safetensors"), b"damaged").unwrap();
+        assert!(validated_selection_path(directory.path(), &manifest).is_err());
+    }
+
+    #[test]
+    fn never_registers_a_relative_path_or_parent_folder_instead_of_weights() {
+        let (directory, manifest) = fixture(b"weights");
+        assert!(validated_selection_path(Path::new("Qwen3-ASR-1.7B"), &manifest).is_err());
+        let empty = tempfile::tempdir().unwrap();
+        std::fs::create_dir(empty.path().join("Qwen3-ASR-1.7B")).unwrap();
+        assert!(validated_selection_path(empty.path(), &manifest).is_err());
+        assert!(validated_selection_path(&directory.path().join("model.safetensors"), &manifest).is_err());
+    }
+
+    #[test]
     fn rejects_missing_or_unexpected_weights() {
         let (directory, manifest) = fixture(b"weights");
         std::fs::write(directory.path().join("extra.safetensors"), b"extra").unwrap();
@@ -217,5 +255,6 @@ mod tests {
         let link = other.path().join("model");
         std::os::unix::fs::symlink(directory.path(), &link).unwrap();
         assert!(check_directory(&link, &manifest, false).is_err());
+        assert!(validated_selection_path(&link, &manifest).is_err());
     }
 }

@@ -1,6 +1,5 @@
 import { platform, arch } from '@tauri-apps/plugin-os'
 import { invoke } from '@tauri-apps/api/core'
-import * as fs from '@tauri-apps/plugin-fs'
 import * as path from '@tauri-apps/api/path'
 import { ytDlpAssetNames, ytDlpDownloadUrl } from './config'
 
@@ -16,8 +15,11 @@ async function getBinaryPath() {
 }
 
 export async function exists() {
-	const binaryPath = await getBinaryPath()
-	return await fs.exists(binaryPath)
+	return invoke<boolean>('media_downloader_ready')
+}
+
+export function isBundled() {
+	return platform() === 'macos'
 }
 
 /**
@@ -46,6 +48,10 @@ export async function getLatestVersion(): Promise<string> {
 }
 
 export async function downloadYtDlp(version: string) {
+	if (isBundled()) {
+		await exists()
+		return
+	}
 	const url = ytDlpDownloadUrl(version, getPlatformArch())
 	const binaryPath = await getBinaryPath()
 	await invoke('download_file', { url, path: binaryPath })

@@ -1,0 +1,116 @@
+.process-flow-panel {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	width: 100%;
+	min-height: 0;
+	min-width: 0;
+	color: var(--foreground);
+	background: var(--background);
+}
+
+.process-flow-panel__header {
+	flex-shrink: 0;
+	padding: 18px 20px 16px;
+	border-bottom: 1px solid var(--border);
+}
+
+.process-flow-panel__header h2 {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.process-flow-panel__header h2 svg { color: var(--muted-foreground); }
+.process-flow-panel__heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+.process-flow-panel__title {
+	margin-top: 12px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12px;
+	line-height: 1.6;
+}
+
+.process-flow-panel__description {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-line-clamp: 3;
+	-webkit-box-orient: vertical;
+	margin-top: 3px;
+	font-size: 11px;
+	line-height: 1.65;
+	color: var(--muted-foreground);
+	overflow-wrap: anywhere;
+}
+
+.process-flow-panel__canvas {
+	flex: 1;
+	min-height: 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	scrollbar-color: var(--border) transparent;
+}
+
+.process-flow-graph {
+	width: 100%;
+}
+
+.process-flow-panel .react-flow {
+	--xy-edge-stroke: var(--border);
+	--xy-edge-stroke-width: 1.5;
+	--xy-background-color: var(--background);
+}
+
+.process-flow-panel .react-flow__pane { cursor: default; }
+.process-flow-panel .react-flow__node { cursor: default; }
+.process-flow-panel .react-flow__handle { visibility: hidden; pointer-events: none; }
+.process-flow-panel .process-flow-edge--active .react-flow__edge-path { stroke: var(--primary); }
+
+.process-flow-step {
+	width: 216px;
+	max-width: 228px;
+	height: 84px;
+	padding: 13px 12px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--card);
+	box-shadow: 0 2px 6px rgb(0 0 0 / 2%);
+}
+
+.process-flow-step__heading { display: flex; align-items: center; gap: 7px; }
+.process-flow-step__icon { display: flex; flex-shrink: 0; color: var(--muted-foreground); }
+.process-flow-step__label { flex: 1; min-width: 0; font-size: 12px; font-weight: 500; }
+.process-flow-step__status { flex-shrink: 0; font-size: 10px; color: var(--muted-foreground); }
+.process-flow-step__detail {
+	display: -webkit-box;
+	margin: 7px 0 0 21px;
+	overflow: hidden;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	font-size: 10px;
+	line-height: 1.6;
+	color: var(--muted-foreground);
+	overflow-wrap: anywhere;
+}
+
+.process-flow-step--running { border-color: color-mix(in srgb, var(--primary) 55%, var(--border)); }
+.process-flow-step--running .process-flow-step__icon,
+.process-flow-step--running .process-flow-step__status { color: var(--primary); }
+.process-flow-step--running .process-flow-step__icon svg { animation: process-flow-spin 1.2s linear infinite; }
+.process-flow-step--done .process-flow-step__icon { color: var(--success); }
+.process-flow-step--error { border-color: color-mix(in srgb, var(--destructive) 50%, var(--border)); }
+.process-flow-step--error .process-flow-step__icon,
+.process-flow-step--error .process-flow-step__status { color: var(--destructive); }
+.process-flow-step--pending .process-flow-step__label,
+.process-flow-step--skipped .process-flow-step__label { color: var(--muted-foreground); }
+
+@keyframes process-flow-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+	.process-flow-step--running .process-flow-step__icon svg { animation: none; }
+}

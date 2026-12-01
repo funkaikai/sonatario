@@ -3,8 +3,8 @@ import { usePersisted } from '~/lib/config-store'
 
 export type TranscriptTextSize = 'sm' | 'md' | 'lg'
 
-/** Which of the two readings of a job is on screen. */
-export type TranscriptTab = 'transcript' | 'summary'
+/** The original transcript, reading draft, summary, or video illustrations. */
+export type TranscriptTab = 'note' | 'transcript' | 'summary' | 'reading' | 'illustrated'
 
 export interface TranscriptViewOptions {
 	textSize: TranscriptTextSize

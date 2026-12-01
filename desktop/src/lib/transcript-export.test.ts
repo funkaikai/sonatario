@@ -130,3 +130,39 @@ describe('serializeTranscriptExport', () => {
 		expect(JSON.parse(serializeTranscriptExport('json', segments, undefined, { ...options, content: 'summary' }))).toHaveProperty('summary', '')
 	})
 })
+
+describe('reading draft exports', () => {
+	const reading = { content: 'reading' as const, readingDraft: '第一段 <script>。\n\n第二段。' }
+
+	it('exports semantic paragraphs without timestamps or source transcript substitutions', () => {
+		expect(serialize('normal', reading)).toBe(reading.readingDraft)
+		for (const format of ['md', 'docx', 'pdf'] as const) {
+			const output = serialize(format, reading)
+			expect(output).toContain(reading.readingDraft)
+			expect(output).not.toContain('00:00')
+			expect(output).not.toContain('Speaker')
+			expect(output).not.toContain('Hello')
+			expect(output).not.toContain('A short summary')
+		}
+		expect(serialize('srt')).toContain('00:00:01,250 --> 00:00:03,500')
+		expect(segments[0]).toEqual({ start: 125, stop: 350, speaker: 0, text: ' Hello <world> & "friends" ' })
+	})
+
+	it('keeps a distinct JSON/CSV reading field without fabricated times or speakers', () => {
+		expect(JSON.parse(serialize('json', reading))).toEqual({ direction: 'ltr', title: 'Interview & notes', readingDraft: reading.readingDraft })
+		expect(serialize('csv', reading)).toBe('content,text\n"reading","第一段 <script>。"\n"reading","第二段。"')
+	})
+
+	it('escapes HTML and preserves separate paragraphs in a reading section', () => {
+		const html = serialize('html', reading)
+		expect(html).toContain('<section class="reading">')
+		expect(html).toContain('<p>第一段 &lt;script&gt;。</p>')
+		expect(html).toContain('<p>第二段。</p>')
+		expect(html).not.toContain('<div class="metadata">')
+		expect(html).not.toContain('class="summary"')
+	})
+
+	it.each(['srt', 'vtt'] as const)('rejects %s because paragraphs have no subtitle alignment', (format) => {
+		expect(() => serialize(format, reading)).toThrow('阅读稿没有字幕时间轴')
+	})
+})

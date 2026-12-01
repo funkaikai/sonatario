@@ -1,0 +1,32 @@
+[
+	{
+		"id": "tide",
+		"name": "潮汐青",
+		"primary": "#267985",
+		"deep": "#1D6877",
+		"iconEnd": "#287D89",
+		"onDark": "#8ED2D3",
+		"tint": "#EAF4F3",
+		"paper": "#FCFBF8"
+	},
+	{
+		"id": "iris",
+		"name": "鸢尾紫",
+		"primary": "#6261AF",
+		"deep": "#504E98",
+		"iconEnd": "#6463B0",
+		"onDark": "#BCB8EE",
+		"tint": "#F0EFF8",
+		"paper": "#FCFBF8"
+	},
+	{
+		"id": "clay",
+		"name": "陶土橙",
+		"primary": "#B05B42",
+		"deep": "#9B4E37",
+		"iconEnd": "#B05B42",
+		"onDark": "#EBA58C",
+		"tint": "#FAEFE9",
+		"paper": "#FCFBF8"
+	}
+]

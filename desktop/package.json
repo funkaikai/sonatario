@@ -1,5 +1,5 @@
 {
-	"name": "vibe",
+	"name": "sonatario",
 	"private": true,
 	"version": "0.0.0",
 	"packageManager": "pnpm@10.4.1",
@@ -48,6 +48,7 @@
 		"@tauri-apps/plugin-store": "~2.4.2",
 		"@tauri-apps/plugin-updater": "~2.10.0",
 		"@tauri-apps/plugin-window-state": "~2.4.1",
+		"@xyflow/react": "12.12.1",
 		"class-variance-authority": "^0.7.1",
 		"clsx": "^2.1.1",
 		"date-fns": "^4.1.0",
@@ -67,7 +68,8 @@
 		"tailwind-merge": "^3.4.0",
 		"tailwindcss-animate": "^1.0.7",
 		"usehooks-ts": "^3.1.1",
-		"vite-plugin-svgr": "^4.5.0"
+		"vite-plugin-svgr": "^4.5.0",
+		"web-highlighter": "0.8.0"
 	},
 	"devDependencies": {
 		"@eslint/js": "^9.39.2",

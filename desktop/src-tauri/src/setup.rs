@@ -48,7 +48,7 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     crate::cleaner::clean_old_logs(app.handle()).log_error();
     crate::cleaner::clean_old_files().log_error();
     crate::cleaner::clean_updater_files().log_error();
-    tracing::debug!("Vibe App Running");
+    tracing::debug!("Sonatario App Running");
 
     // Re-applying an existing registration upgrades installs created before the hidden launch
     // argument was added. `enable` overwrites the platform entry while preserving its enabled
@@ -94,7 +94,7 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
                     .dialog()
                     .message("应用发生错误，诊断已记录在本地日志。请查看本项目的问题反馈说明。")
                     .kind(tauri_plugin_dialog::MessageDialogKind::Error)
-                    .title("Vibe Qwen 发生错误")
+                    .title("Sonatario 发生错误")
                     .buttons(MessageDialogButtons::OkCustom("关闭".into()))
                     .show(|_| {});
                 // 致命崩溃后进程可能立即退出，不能等待异步对话框回调再打开说明。
@@ -138,7 +138,7 @@ pub fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
             .inner_size(800.0, 700.0)
             .min_inner_size(800.0, 700.0)
             .center()
-            .title("Vibe")
+            .title("Sonatario")
             .resizable(true)
             .focused(!background_launch)
             .shadow(true)

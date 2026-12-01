@@ -21,6 +21,10 @@ describe('issueTitleFrom', () => {
 		expect(issueTitleFrom('2026-08-22T11:05:32Z ERROR: failed to read server event line')).toBe('failed to read server event line')
 	})
 
+	it('strips an east eight timestamp without leaving the timezone in the title', () => {
+		expect(issueTitleFrom('2026-11-17T19:05:32.123456+08:00 ERROR: failed to read server event line')).toBe('failed to read server event line')
+	})
+
 	it('skips empty and useless lines', () => {
 		expect(issueTitleFrom('\n  \nInvalid JSON\nno model loaded')).toBe('no model loaded')
 	})
@@ -44,7 +48,7 @@ describe('openFeedback', () => {
 		expect(openUrl).toHaveBeenCalledExactlyOnceWith(feedbackURL)
 		const opened = new URL(vi.mocked(openUrl).mock.calls[0][0])
 		expect(opened.hostname).toBe('github.com')
-		expect(opened.pathname).toBe('/funkaikai/vibe/blob/fork/macos-baseline/docs/FEEDBACK.md')
+		expect(opened.pathname).toBe('/funkaikai/sonatario/blob/sonatario-v3.2.2-beta.1/docs/FEEDBACK.md')
 		expect(opened.search).toBe('')
 		expect(opened.hash).toBe('')
 		expect(toast.success).toHaveBeenCalledOnce()

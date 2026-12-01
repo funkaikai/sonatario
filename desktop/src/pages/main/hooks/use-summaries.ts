@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import { appLanguageName, chunkLines, createClient, fillPrompt, inputBudgetBytes, utf8Bytes, type AiClient } from '~/lib/ai'
+import { appLanguageName, chunkLines, countBodyPlaceholders, createClient, fillPrompt, inputBudgetBytes, utf8Bytes, type AiClient } from '~/lib/ai'
 import { asText } from '~/lib/transcript'
 import { usePreferenceProvider } from '~/providers/preference'
 import type { Job, TranscribeQueue } from './use-transcribe-queue'
@@ -36,13 +36,61 @@ export interface Summaries {
 	clearShowSummary: () => void
 }
 
-export function shouldAutoSummarize(job: Pick<Job, 'status' | 'hydrated' | 'summary' | 'segments'>, previousStatus?: Job['status']) {
-	return previousStatus !== undefined && previousStatus !== 'done' && job.status === 'done' && !job.hydrated && !job.summary && job.segments.length > 0
+export function shouldAutoSummarize(job: Pick<Job, 'status' | 'hydrated' | 'summary' | 'segments' | 'transcriptionSource'>, previousStatus?: Job['status']) {
+	// Subtitle completion can be batched with enqueue, before React observes queued/running.
+	const completedNow = previousStatus === undefined ? job.transcriptionSource?.provider === 'subtitle' : previousStatus !== 'done'
+	return completedNow && job.status === 'done' && !job.hydrated && !job.summary && job.segments.length > 0
 }
 
 /** Summarize the partial summaries; the model sees them as the transcript so the user's prompt still applies. */
 function joinParts(parts: string[]) {
 	return parts.map((part, index) => `--- Part ${index + 1} of ${parts.length} ---\n${part}`).join('\n\n')
+}
+
+function clipUtf8(text: string, budget: number): string {
+	let bytes = 0
+	let result = ''
+	for (const character of text) {
+		const next = utf8Bytes(character)
+		if (bytes + next > budget) break
+		result += character
+		bytes += next
+	}
+	return result
+}
+
+class QuestionTooLongError extends Error {
+	constructor() {
+		super('问题过长，请缩短问题后重试。')
+	}
+}
+
+/** Reserve template/question bytes first, then share the remaining space between context and recent history. */
+function questionPrompt(job: Job, question: string, transcript: string, contextTokens: number) {
+	const budget = inputBudgetBytes(contextTokens)
+	const label = utf8Bytes(transcript) > budget && job.summary ? 'Transcript (summary)' : 'Transcript'
+	const source = label === 'Transcript (summary)' ? job.summary! : transcript
+	const instruction = `Answer the question about this transcript in ${appLanguageName()}, using markdown. Be direct and specific; quote the transcript where it helps. If the transcript does not say, say so.`
+	const assemble = (context: string, history: string) =>
+		[instruction, `${label}:\n"""\n${context}\n"""`, history ? `Earlier questions:\n${history}` : '', `Question: ${question}`].filter(Boolean).join('\n\n')
+	const remaining = budget - utf8Bytes(assemble('', ''))
+	if (remaining < Math.min(256, utf8Bytes(source))) throw new QuestionTooLongError()
+	const historyHeaderBytes = utf8Bytes('\n\nEarlier questions:\n')
+	let historyRemaining = Math.max(0, Math.floor(remaining / 4) - historyHeaderBytes)
+	const history: string[] = []
+	for (const entry of [...(job.thread ?? [])].reverse()) {
+		const separator = history.length ? 2 : 0
+		if (historyRemaining <= separator) break
+		const content = `Q: ${entry.question}\nA: ${entry.answer}`
+		const clipped = clipUtf8(content, historyRemaining - separator)
+		if (!clipped) break
+		history.unshift(clipped)
+		historyRemaining -= utf8Bytes(clipped) + separator
+		if (clipped !== content) break
+	}
+	const earlier = history.join('\n\n')
+	const contextBudget = budget - utf8Bytes(assemble('', earlier))
+	return assemble(clipUtf8(source, contextBudget), earlier)
 }
 
 function useRecord<T>() {
@@ -80,7 +128,27 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 	// same job before `pending` renders.
 	const inFlight = useRef<Set<string>>(new Set())
 	const autoAttempted = useRef<Set<string>>(new Set())
-	const previousStatuses = useRef<Map<string, Job['status']>>(new Map())
+	// Existing jobs at mount are never newly finished work, including already completed subtitles.
+	const previousStatuses = useRef<Map<string, Job['status']>>(new Map(queue.jobs.map((job) => [job.id, job.status])))
+	const controllers = useRef(new Map<string, AbortController>())
+	const jobsRef = useRef(queue.jobs)
+	const queueRef = useRef(queue)
+	jobsRef.current = queue.jobs
+	queueRef.current = queue
+	useEffect(() => {
+		const liveIds = new Set(queue.jobs.map((job) => job.id))
+		for (const [key, controller] of controllers.current) {
+			const id = key.startsWith('ask:') ? key.slice(4) : key
+			if (!liveIds.has(id)) controller.abort()
+		}
+	}, [queue.jobs])
+	useEffect(
+		() => () => {
+			for (const controller of controllers.current.values()) controller.abort()
+			controllers.current.clear()
+		},
+		[],
+	)
 
 	const { connection, tasks } = preference.ai
 	const task = tasks.summary
@@ -93,42 +161,67 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 	const summarize = useCallback(
 		async (job: Job, prompt?: string) => {
 			const template = prompt ?? task.prompt
-			if (!template.trim() || !job.segments.length || inFlight.current.has(job.id)) return false
+			const current = jobsRef.current.find((candidate) => candidate.id === job.id)
+			if (!current || !template.trim() || !current.segments.length || inFlight.current.has(job.id)) return false
 			inFlight.current.add(job.id)
+			const controller = new AbortController()
+			controllers.current.set(job.id, controller)
 			setPendingFor(job.id, true)
 			clearError(job.id)
 			setDraft(job.id, '')
 			setShowSummary(job.id)
 			try {
-				const values = { language: appLanguageName(), speakers: speakersOf(job) }
+				const values = { language: appLanguageName(), speakers: speakersOf(current) }
 				const frame = fillPrompt(template, { ...values, transcript: '' })
-				const chunks = chunkLines(transcriptOf(job).split('\n'), frame, connection.contextTokens)
-				let source = chunks[0]
-				if (chunks.length > 1) {
+				const bodyCopies = countBodyPlaceholders(template)
+				let source = transcriptOf(current)
+				let chunks = chunkLines(source.split('\n'), frame, connection.contextTokens, bodyCopies)
+				let round = 0
+				while (chunks.length > 1) {
+					if (round >= 5) throw new Error('摘要经过多轮汇总仍过长，请分开处理转写内容。')
 					const parts: string[] = []
 					for (const [index, chunk] of chunks.entries()) {
+						if (controller.signal.aborted) return false
 						setProgressFor(job.id, { done: index, total: chunks.length })
-						parts.push((await client.ask(fillPrompt(template, { ...values, transcript: chunk }))).trim())
+						const part = (await client.ask(fillPrompt(template, { ...values, transcript: chunk }), controller.signal)).trim()
+						if (!part) throw new Error(m.summaryFailed())
+						parts.push(part)
 					}
 					setProgressFor(job.id, { done: chunks.length, total: chunks.length })
-					source = joinParts(parts)
+					const next = joinParts(parts)
+					const nextChunks = chunkLines(next.split('\n'), frame, connection.contextTokens, bodyCopies)
+					if (nextChunks.length > 1 && utf8Bytes(next) >= utf8Bytes(source)) {
+						throw new Error('CLI 返回的分段摘要没有缩短内容，请调整提示词后重试。')
+					}
+					source = next
+					chunks = nextChunks
+					round += 1
 				}
+				if (controller.signal.aborted) return false
 				let text = ''
-				await client.stream(fillPrompt(template, { ...values, transcript: source }), (token) => {
-					text += token
-					setDraft(job.id, text)
-				})
-				text = text.trim()
+				const result = await client.stream(
+					fillPrompt(template, { ...values, transcript: source }),
+					(token) => {
+						if (controller.signal.aborted) return
+						text += token
+						setDraft(job.id, text)
+					},
+					controller.signal,
+				)
+				text = result.trim()
+				if (controller.signal.aborted || !jobsRef.current.some((candidate) => candidate.id === job.id)) return false
 				if (!text) throw new Error(m.summaryFailed())
-				queue.setJobSummary(job.id, text)
+				queueRef.current.setJobSummary(job.id, text)
 				return true
 			} catch (error) {
+				if (controller.signal.aborted) return false
 				console.error('summarize failed:', error)
 				setError(job.id, String(error instanceof Error ? error.message : error))
 				toast.error(m.summaryFailed(), { position: 'bottom-center' })
 				return false
 			} finally {
 				inFlight.current.delete(job.id)
+				controllers.current.delete(job.id)
 				clearPending(job.id)
 				clearProgress(job.id)
 				clearDraft(job.id)
@@ -138,7 +231,6 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 			task.prompt,
 			connection.contextTokens,
 			client,
-			queue,
 			transcriptOf,
 			speakersOf,
 			setPendingFor,
@@ -155,61 +247,57 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 	const ask = useCallback(
 		async (job: Job, question: string) => {
 			const trimmed = question.trim()
-			if (!trimmed || inFlight.current.has(`ask:${job.id}`)) return false
+			const current = jobsRef.current.find((candidate) => candidate.id === job.id)
+			if (!current || !trimmed || inFlight.current.has(`ask:${job.id}`)) return false
 			inFlight.current.add(`ask:${job.id}`)
+			const controller = new AbortController()
+			controllers.current.set(`ask:${job.id}`, controller)
 			setAskingFor(job.id, true)
 			setAnswerDraft(job.id, '')
 			try {
-				// The whole transcript when it fits, otherwise the summary, which the model can still
-				// answer most questions from.
-				const transcript = transcriptOf(job)
-				const fits = utf8Bytes(transcript) < inputBudgetBytes(connection.contextTokens) - 2_000
-				const context = fits ? transcript : (job.summary ?? transcript.slice(0, inputBudgetBytes(connection.contextTokens) - 2_000))
-				const history = (job.thread ?? []).map((entry) => `Q: ${entry.question}\nA: ${entry.answer}`).join('\n\n')
-				const prompt = [
-					`Answer the question about this transcript in ${appLanguageName()}, using markdown. Be direct and specific; quote the transcript where it helps. If the transcript does not say, say so.`,
-					`Transcript${fits ? '' : ' (summary)'}:\n"""\n${context}\n"""`,
-					history ? `Earlier questions:\n${history}` : '',
-					`Question: ${trimmed}`,
-				]
-					.filter(Boolean)
-					.join('\n\n')
+				const prompt = questionPrompt(current, trimmed, transcriptOf(current), connection.contextTokens)
 				let text = ''
-				await client.stream(prompt, (token) => {
-					text += token
-					setAnswerDraft(job.id, text)
-				})
-				text = text.trim()
+				const result = await client.stream(
+					prompt,
+					(token) => {
+						if (controller.signal.aborted) return
+						text += token
+						setAnswerDraft(job.id, text)
+					},
+					controller.signal,
+				)
+				text = result.trim()
+				if (controller.signal.aborted) return false
 				if (!text) throw new Error(m.summaryFailed())
-				const current = queue.jobs.find((candidate) => candidate.id === job.id)
-				queue.setJobThread(job.id, [...(current?.thread ?? job.thread ?? []), { question: trimmed, answer: text }])
+				const latest = jobsRef.current.find((candidate) => candidate.id === job.id)
+				if (!latest) return false
+				queueRef.current.setJobThread(job.id, [...(latest.thread ?? []), { question: trimmed, answer: text }])
 				return true
 			} catch (error) {
+				if (controller.signal.aborted) return false
 				console.error('ask failed:', error)
-				toast.error(m.askFailed(), { position: 'bottom-center' })
+				toast.error(error instanceof QuestionTooLongError ? error.message : m.askFailed(), { position: 'bottom-center' })
 				return false
 			} finally {
 				inFlight.current.delete(`ask:${job.id}`)
+				controllers.current.delete(`ask:${job.id}`)
 				clearAsking(job.id)
 				clearAnswerDraft(job.id)
 			}
 		},
-		[client, connection.contextTokens, queue, transcriptOf, setAskingFor, setAnswerDraft, clearAsking, clearAnswerDraft],
+		[client, connection.contextTokens, transcriptOf, setAskingFor, setAnswerDraft, clearAsking, clearAnswerDraft],
 	)
 
-	const removeThreadEntry = useCallback(
-		(job: Job, index: number) => {
-			const thread = job.thread ?? []
-			queue.setJobThread(
-				job.id,
-				thread.filter((_, position) => position !== index),
-			)
-		},
-		[queue],
-	)
+	const removeThreadEntry = useCallback((job: Job, index: number) => {
+		const current = jobsRef.current.find((candidate) => candidate.id === job.id)
+		if (!current) return
+		const thread = (current.thread ?? []).filter((_, position) => position !== index)
+		jobsRef.current = jobsRef.current.map((candidate) => (candidate.id === job.id ? { ...candidate, thread } : candidate))
+		queueRef.current.setJobThread(job.id, thread)
+	}, [])
 
-	// Auto-run only on a real status transition in this session. Turning the setting on later must
-	// not sweep over already-finished work, and hydrated projects are always manual-only.
+	// Auto-run for newly completed session work. Turning the setting on later must not sweep over
+	// already-finished work, and hydrated projects are always manual-only.
 	useEffect(() => {
 		const completed: Job[] = []
 		const liveIds = new Set<string>()

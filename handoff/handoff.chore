@@ -89,7 +89,7 @@ task phone {
 task phone-tunnel {
     # A phone needs a secure origin before it will hand over the microphone.
     # `serve.py --tunnel` runs cloudflared alongside the server and prints the
-    # https://<host>.trycloudflare.com URL it hands out. Start Vibe with that
+    # https://<host>.trycloudflare.com URL it hands out. Start Sonatario with that
     # URL so the QR code points at it:
     #     VIBE_PWA_ORIGIN=https://<host> chore dev
     if !which cloudflared {
@@ -99,13 +99,13 @@ task phone-tunnel {
     uv run handoff/pwa/serve.py --tunnel
 }
 
-# Send an audio file to a running Vibe: phone-probe <pairing-url> <file>.
+# Send an audio file to a running Sonatario: phone-probe <pairing-url> <file>.
 task phone-probe url file {
     cd handoff/probe
     cargo run --quiet -- --pair --url $1 --file ../../$2
 }
 
-# Ask a running Vibe what it supports: phone-caps <pairing-url>.
+# Ask a running Sonatario what it supports: phone-caps <pairing-url>.
 task phone-caps url {
     cd handoff/probe
     cargo run --quiet -- --pair --url $1 --capabilities

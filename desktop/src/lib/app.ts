@@ -51,7 +51,7 @@ function readableLine(line: string): string {
 	}
 
 	return trimmed
-		.replace(/^\d{4}-\d{2}-\d{2}[T ][\d:.]+Z?\s*/, '')
+		.replace(/^\d{4}-\d{2}-\d{2}[T ][\d:.]+(?:Z|[+-]\d{2}:\d{2})?\s*/, '')
 		.replace(/^\[?(TRACE|DEBUG|INFO|WARN|ERROR)]?:?\s*/i, '')
 		.replace(/^(error|panicked at)\s*:?\s*/i, '')
 		.replace(/\s+/g, ' ')

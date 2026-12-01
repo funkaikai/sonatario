@@ -13,7 +13,7 @@ import { textSizeClass, type TranscriptViewOptions } from '../hooks/use-transcri
 /** Markdown with a blinking caret at the end while text is still arriving. */
 function Streaming({ text, size }: { text: string; size: TranscriptViewOptions['textSize'] }) {
 	return (
-		<div className={cn('prose prose-neutral max-w-none dark:prose-invert', textSizeClass[size])}>
+		<div className={cn('prose prose-neutral max-w-none select-text dark:prose-invert', textSizeClass[size])}>
 			<Markdown>{text}</Markdown>
 			<span aria-hidden className="ms-0.5 inline-block h-[1em] w-[2px] animate-pulse bg-foreground/60 align-text-bottom" />
 		</div>
@@ -84,7 +84,7 @@ export default function SummaryView({ job, options }: { job: Job; options: Trans
 						<Streaming text={draft} size={options.textSize} />
 					) : job.summary ? (
 						// The models answer in markdown; render it rather than showing the syntax.
-						<div className={cn('prose prose-neutral max-w-none dark:prose-invert', textSizeClass[options.textSize])}>
+						<div className={cn('prose prose-neutral max-w-none select-text dark:prose-invert', textSizeClass[options.textSize])}>
 							<Markdown>{job.summary}</Markdown>
 						</div>
 					) : summarizing ? (
@@ -111,7 +111,7 @@ export default function SummaryView({ job, options }: { job: Job; options: Trans
 								{thread.map((entry, index) => (
 									<div key={index} className="group">
 										<div className="flex items-start gap-3">
-											<p className="flex-1 rounded-2xl bg-muted/60 px-4 py-2.5 text-sm text-foreground">{entry.question}</p>
+											<p className="flex-1 select-text rounded-2xl bg-muted/60 px-4 py-2.5 text-sm text-foreground">{entry.question}</p>
 											<button
 												type="button"
 												onClick={() => summaries.removeThreadEntry(job, index)}
@@ -120,14 +120,14 @@ export default function SummaryView({ job, options }: { job: Job; options: Trans
 												<X className="h-3.5 w-3.5" />
 											</button>
 										</div>
-										<div className={cn('prose prose-neutral mt-3 max-w-none ps-1 dark:prose-invert', textSizeClass[options.textSize])}>
+										<div className={cn('prose prose-neutral mt-3 max-w-none select-text ps-1 dark:prose-invert', textSizeClass[options.textSize])}>
 											<Markdown>{entry.answer}</Markdown>
 										</div>
 									</div>
 								))}
 								{asking && (
 									<div>
-										{sent && <p className="mb-3 rounded-2xl bg-muted/60 px-4 py-2.5 text-sm text-foreground">{sent}</p>}
+										{sent && <p className="mb-3 select-text rounded-2xl bg-muted/60 px-4 py-2.5 text-sm text-foreground">{sent}</p>}
 										{answerDraft ? (
 											<Streaming text={answerDraft} size={options.textSize} />
 										) : (

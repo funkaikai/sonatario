@@ -1,5 +1,5 @@
 /**
- * Every setting Vibe persists, as one flat, human-readable key.
+ * Every setting Sonatario persists, as one flat, human-readable key.
  *
  * The values are the field names inside `app_config.json`: the file is meant to be read and edited
  * by hand (and by agents), so the names describe the setting rather than the code that reads it.
@@ -17,6 +17,8 @@ export const CONFIG_KEYS = {
 
 	// Model
 	modelPath: 'model.path',
+	/** Registered existing Qwen directory, which may live outside the default model folder. */
+	qwenModelPath: 'model.qwenPath',
 	modelDisplayNames: 'model.displayNames',
 	gpuDevice: 'model.gpuDevice',
 	noGpu: 'model.noGpu',
@@ -28,6 +30,9 @@ export const CONFIG_KEYS = {
 	modelPromptDismissed: 'model.downloadPromptDismissed',
 
 	// Transcription
+	transcriptionService: 'transcription.service',
+	cloudConcurrency: 'transcription.cloudConcurrency',
+	subtitlePolicy: 'transcription.subtitlePolicy',
 	modelOptions: 'transcription.modelOptions',
 	ffmpegOptions: 'transcription.ffmpegOptions',
 	advancedOptions: 'transcription.advancedOptions',
@@ -48,6 +53,7 @@ export const CONFIG_KEYS = {
 	recordingShortcut: 'recording.shortcut',
 	meetingDetectionEnabled: 'recording.meetingDetectionEnabled',
 	autoTranscribeAfterRecording: 'recording.autoTranscribeAfterRecording',
+	realtimeTranscriptionEnabled: 'recording.realtimeTranscriptionEnabled',
 
 	// Reading the transcript
 	textAreaDirection: 'transcript.textDirection',
@@ -69,7 +75,7 @@ export const CONFIG_KEYS = {
 	hotkeyActivationMode: 'dictation.activationMode',
 	hotkeyNormalizeOutput: 'dictation.normalizeOutput',
 
-	// AI: one connection, one switch and prompt per task (summary, dictation clean-up).
+	// AI: one selected CLI Agent, one switch and prompt per task.
 	ai: 'ai',
 	// Pre-3.2 shape, read once to migrate and then left alone.
 	legacyLlmConfig: 'summarize.llm',
@@ -80,6 +86,7 @@ export const CONFIG_KEYS = {
 	apiBaseUrl: 'api.baseUrl',
 
 	// Tools
+	mediaProxy: 'network.mediaProxy',
 	ytDlpVersion: 'tools.ytDlpVersion',
 	shouldCheckYtDlpVersion: 'tools.checkYtDlpUpdates',
 	/** Epoch ms of the last GitHub release lookup, so the check runs weekly instead of every launch. */

@@ -1,4 +1,4 @@
-//! Browser-side iroh client for Vibe's phone-handoff feature.
+//! Browser-side iroh client for Sonatario's phone-handoff feature.
 //!
 //! The phone (PWA) records audio, sends it to the desktop over an iroh
 //! bi-directional stream, and streams transcript events back. It can also ask
@@ -20,6 +20,8 @@ use tracing::level_filters::LevelFilter;
 use tracing_subscriber_wasm::MakeConsoleWriter;
 use wasm_bindgen::{prelude::wasm_bindgen, JsError, JsValue};
 use wasm_streams::{readable::sys::ReadableStream as JsReadableStream, ReadableStream};
+
+mod realtime;
 
 /// ALPN for the handoff protocol (see CONTRACT.md).
 pub const ALPN: &[u8] = b"vibe/handoff/0";
@@ -48,7 +50,7 @@ fn start() {
         .with_ansi(false)
         .init();
 
-    tracing::info!("vibe handoff wasm client loaded");
+    tracing::info!("Sonatario handoff wasm client loaded");
 }
 
 /// The browser-side handoff client. Holds a bound iroh [`Endpoint`].
@@ -72,6 +74,18 @@ impl HandoffClient {
     /// Our own endpoint id, for debugging display.
     pub fn endpoint_id(&self) -> String {
         self.endpoint.id().to_string()
+    }
+
+    /// Stream live PCM and receive transcript snapshots concurrently. Cancelling
+    /// the returned reader closes the connection and cancels the PCM reader.
+    pub fn start_realtime(
+        &self,
+        endpoint_id: String,
+        token: String,
+        lang: Option<String>,
+        audio: JsReadableStream,
+    ) -> Result<JsReadableStream, JsError> {
+        realtime::start(self.endpoint.clone(), endpoint_id, token, lang, audio).map_err(to_js_err)
     }
 
     /// Ask the desktop what it can do.
@@ -298,6 +312,7 @@ impl<'a> Lines<'a> {
                 Some(0) | None => self.eof = true,
                 Some(n) => self.buf.extend_from_slice(&chunk[..n]),
             }
+            anyhow::ensure!(self.buf.len() <= 4 * 1024 * 1024, "desktop event exceeds 4 MiB");
         }
     }
 }

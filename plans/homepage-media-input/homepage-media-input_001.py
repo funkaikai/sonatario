@@ -17,9 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_TESTS = [
     "src/lib/media-input.test.ts",
     "src/lib/ai/ai.test.ts",
-    "src/lib/ai/presets.test.ts",
     "src/pages/settings/sections/ai.test.tsx",
     "src/pages/main/hooks/use-media-composer.test.ts",
+    "src/lib/transcription-harness.test.ts",
     "src/pages/main/components/idle-hero.test.tsx",
     "src/pages/main/components/media-model-picker.test.tsx",
     "src/pages/main/page.test.tsx",

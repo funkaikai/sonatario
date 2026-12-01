@@ -1,6 +1,6 @@
 require 1.6.0
 
-# Vibe development tasks. Run `chore list` to see them.
+# Sonatario development tasks. Run `chore list` to see them.
 #
 # The desktop loop and the sidecar fetch live here; tasks that belong to one
 # area live with it, as `<area>/<area>.chore`, and are included below. They
@@ -43,6 +43,10 @@ task server-build target=$TRIPLE {
 
 # Fetch the vibe-server and ffmpeg sidecars for this machine.
 task setup target=$TRIPLE {
+    if $1 contains apple-darwin {
+        uv run scripts/prepare_macos_media.py
+        uv run scripts/prepare_dsh.py --target $1
+    }
     if $1 == aarch64-apple-darwin && !exists $bin/qwen-asr-$1 {
         qwen-setup
     }
@@ -115,7 +119,7 @@ task setup target=$TRIPLE {
 
 # Install the Linux build dependencies with apt.
 task linux-deps {
-    # The Tauri prerequisites plus what Vibe adds on top: alsa for audio, xdo
+    # The Tauri prerequisites plus what Sonatario adds on top: alsa for audio, xdo
     # for the global shortcut, and the appindicator bindings for the tray icon.
     # `setup` deliberately does not call this -- it needs sudo, and every
     # `chore dev` should not ask for a password.
@@ -154,7 +158,7 @@ task build {
 
 # This fork must not replace the upstream installation.
 task upgrade {
-    fail "Automatic installation is disabled for this fork. Run chore build and open target/release/bundle/macos/Vibe Qwen.app."
+    fail "Automatic installation is disabled for this fork. Run chore build and open target/release/bundle/macos/Sonatario.app."
 }
 
 # Run the frontend tests.

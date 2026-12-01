@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>NSMicrophoneUsageDescription</key>
-    <string>This app requires microphone access to record audio.</string>
+    <string>Sonatario requires microphone access to record audio.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>This app requires system audio access to record your device's audio output.</string>
+    <string>Sonatario requires system audio access to record your device's audio output.</string>
     <key>NSSystemExtensionUsageDescription</key>
-    <string>This app requires system extension access to capture audio output.</string>
+    <string>Sonatario requires system extension access to capture audio output.</string>
 </dict>
 </plist>

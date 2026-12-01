@@ -29,6 +29,17 @@ beforeEach(() => {
 })
 
 describe('media downloader preparation', () => {
+	it('requests video preservation only when explicitly selected', async () => {
+		const { downloadMedia } = await import('./media-download')
+		await downloadMedia('https://youtu.be/video', 'audio-default')
+		await downloadMedia('https://youtu.be/video', 'audio-explicit', false)
+		await downloadMedia('https://youtu.be/video', 'video-request', true)
+		expect(downloader.invoke.mock.calls).toEqual([
+			['download_media', { url: 'https://youtu.be/video', requestId: 'audio-default' }],
+			['download_media', { url: 'https://youtu.be/video', requestId: 'audio-explicit' }],
+			['download_media', { url: 'https://youtu.be/video', requestId: 'video-request', preserveVideo: true }],
+		])
+	})
 	it('cancels a caller immediately while a shared installation stays available to other callers', async () => {
 		const installation = deferred()
 		downloader.downloadYtDlp.mockReturnValue(installation.promise)

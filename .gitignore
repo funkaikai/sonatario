@@ -38,6 +38,7 @@ dedup_report.json
 ISSUES-REPORT.md
 desktop/src-tauri/binaries/
 !desktop/src-tauri/binaries/.gitkeep
+desktop/src-tauri/resources/media-licenses/
 *.csv
 # The engine lives in server/ now; an old nested sona checkout may still sit here.
 /sona/
@@ -51,5 +52,13 @@ tauri-plugin-aptabase/
 plans/*
 !plans/qwen3-asr/
 !plans/homepage-media-input/
+!plans/cli-agent-integration/
+!plans/media-download-recovery/
+!plans/reading-draft/
+!plans/cloud-file-transcription/
 plans/qwen3-asr/__pycache__/
 plans/homepage-media-input/__pycache__/
+plans/cli-agent-integration/__pycache__/
+plans/media-download-recovery/__pycache__/
+plans/reading-draft/__pycache__/
+plans/cloud-file-transcription/__pycache__/

@@ -1,5 +1,7 @@
-use super::AbortListener;
-use crate::cmd::{transcribe::TranscribeOptions, ui::set_progress_bar, CommandError};
+use crate::cmd::{
+    transcribe::{TranscribeOptions, TranscriptionAbort, TranscriptionEvents},
+    CommandError,
+};
 use crate::transcript::{Segment, Transcript};
 use eyre::{Context, Result};
 use once_cell::sync::Lazy;
@@ -10,7 +12,6 @@ use std::sync::{
     Arc,
 };
 use std::time::{Duration, Instant};
-use tauri::Emitter;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::sync::Mutex;
@@ -37,6 +38,8 @@ pub async fn transcribe(
     app_handle: tauri::AppHandle,
     options: TranscribeOptions,
     model_path: PathBuf,
+    events: TranscriptionEvents,
+    abort: TranscriptionAbort,
 ) -> Result<Transcript, CommandError> {
     let _lock = TRANSCRIBE_LOCK
         .try_lock()
@@ -55,25 +58,23 @@ pub async fn transcribe(
         return Err(command_error("invalid_request", "音视频文件不存在或不是普通文件"));
     }
 
-    let aborted = Arc::new(AtomicBool::new(false));
-    let _listener = AbortListener::new(&app_handle, "abort_transcribe", aborted.clone());
     let started = Instant::now();
-    let _ = set_progress_bar(&app_handle, Some(0.0));
+    events.progress(0.0);
     let result = transcribe_media(
         &options,
         &model_path,
         &binary,
         &ffmpeg,
-        aborted,
+        abort.aborted.clone(),
         |segment| {
-            app_handle.emit_to("main", "new_segment", segment).ok();
+            events.segment(&segment);
         },
         |progress| {
-            let _ = set_progress_bar(&app_handle, Some(progress));
+            events.progress(progress);
         },
     )
     .await;
-    let _ = set_progress_bar(&app_handle, None);
+    events.clear_progress();
     result.map(|segments| Transcript {
         processing_time_sec: started.elapsed().as_secs(),
         segments,

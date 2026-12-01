@@ -32,7 +32,7 @@ beforeEach(() => {
 		throw new Error(`Unexpected command: ${command}`)
 	})
 })
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.useRealTimers() })
 
 function openModel(currentModelPath: string | null = null) {
 	const loadModels = vi.fn().mockResolvedValue(undefined)
@@ -48,6 +48,29 @@ function openModel(currentModelPath: string | null = null) {
 }
 
 describe('Qwen model settings', () => {
+	it('recovers from a failed first status check without starting a download', async () => {
+		mocks.invoke.mockRejectedValueOnce(new Error('无法读取模型状态')).mockResolvedValue(absent)
+		openModel()
+		fireEvent.click(await screen.findByRole('button', { name: '重试检查' }))
+		await waitFor(() => expect(screen.getByRole('button', { name: '下载并使用' }).hasAttribute('disabled')).toBe(false))
+		expect(mocks.invoke.mock.calls.map(([command]) => command)).toEqual(['qwen_model_status', 'qwen_model_status'])
+	})
+
+	it('offers a retry if first status checking stalls and ignores its late result', async () => {
+		vi.useFakeTimers()
+		let complete!: (value: unknown) => void
+		mocks.invoke.mockReturnValueOnce(new Promise((resolve) => { complete = resolve })).mockResolvedValue(absent)
+		openModel()
+		expect(screen.getByRole('button', { name: '正在检查…' }).hasAttribute('disabled')).toBe(true)
+		await act(async () => vi.advanceTimersByTimeAsync(10_000))
+		expect(screen.getByRole('alert').textContent).toContain('检查超时')
+		fireEvent.click(screen.getByRole('button', { name: '重试检查' }))
+		await act(async () => {})
+		expect(screen.getByRole('button', { name: '下载并使用' }).hasAttribute('disabled')).toBe(false)
+		await act(async () => complete({ ...absent, installed: true }))
+		expect(screen.queryByRole('button', { name: '使用此模型' })).toBeNull()
+	})
+
 	it('waits for successful download and refresh before choosing the model', async () => {
 		let complete!: (result: { status: 'completed'; path: string }) => void
 		mocks.invoke.mockImplementation(async (command: string) =>

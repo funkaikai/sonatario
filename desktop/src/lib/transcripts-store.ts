@@ -1,16 +1,26 @@
 import * as pathApi from '@tauri-apps/api/path'
 import * as fs from '@tauri-apps/plugin-fs'
+import { validReadingDraft, type ReadingDraft } from './ai/reading-draft'
+import { isAgentId } from './ai/config'
+import { parseTranscriptionSource, type TranscriptionSource } from './transcription-source'
 import type { Segment, SpeakerNames } from './transcript'
+import { parseReadingAnnotations } from './reading-annotations'
+import { parseCollectionMembership, type CollectionMembership } from './media-collection'
+import { readCollectionMetadata, writeCollectionMetadata } from './collection-metadata'
+import { parseMediaPlanningSkillIdentity, type MediaPlanningSkillIdentity } from './media-planning-skill'
+import { readTranscriptGrouping, renameTranscriptGrouping, removeTranscriptGrouping, type TranscriptGrouping } from './transcript-grouping'
+import { renameIllustratedAttachments, removeIllustratedAttachments } from './illustrated-attachments'
+import { parseNote, type NoteDocument } from './notes'
 
 /**
  * Transcript persistence.
  *
- * The store is *a folder of project folders*: `Documents/Vibe Qwen/<name>-<yyyyMMdd-HHmmss>/` holding
+ * The store is *a folder of project folders*: `Documents/Sonatario/<name>-<yyyyMMdd-HHmmss>/` holding
  * `transcript.vibe.json` next to a copy of the media it was transcribed from (`audio.<ext>`), so a
  * saved transcript stays playable even after the original file moves or is deleted.
  *
- * There is no index and no database — listing scans the store and derives the display name and
- * creation date from the folder name, so the list never has to read (and parse) every transcript.
+ * There is no index and no database — listing derives titles and dates from folder names and
+ * reads only optional collection sidecars, so it never parses every transcript's body.
  * Legacy flat saves (`Documents/Vibe Qwen/<name>-<stamp>.vibe.json`) are still listed, read, renamed and
  * deleted in place; only new saves use project folders.
  *
@@ -18,7 +28,7 @@ import type { Segment, SpeakerNames } from './transcript'
  * disk, a missing folder or a corrupt file can never break the transcription flow.
  */
 
-export const TRANSCRIPTS_FOLDER = 'Vibe Qwen'
+export const TRANSCRIPTS_FOLDER = 'Sonatario'
 export const TRANSCRIPT_EXTENSION = '.vibe.json'
 /** Name of the record inside a project folder. */
 export const TRANSCRIPT_FILENAME = `transcript${TRANSCRIPT_EXTENSION}`
@@ -31,10 +41,14 @@ export interface TranscriptRecord {
 	sourcePath: string
 	/** Public share URL only; expiring media URLs are never saved. */
 	sourceUrl?: string
+	/** Stable collection identity and original position, independent of the project title. */
+	collection?: CollectionMembership
+	planningSkill?: MediaPlanningSkillIdentity
 	/** ISO 8601 */
 	createdAt: string
 	language?: string
 	modelPath?: string | null
+	transcriptionSource?: TranscriptionSource
 	/** Filename of the media copy inside the project folder, relative to it (e.g. `audio.mp3`). */
 	audioFile?: string
 	segments: Segment[]
@@ -44,6 +58,9 @@ export interface TranscriptRecord {
 	summary?: string
 	/** Questions asked about this transcript and the model's answers, oldest first. */
 	thread?: AiThreadEntry[]
+	/** Proofread prose, kept separate from the timestamped source segments. */
+	readingDraft?: ReadingDraft
+	note?: NoteDocument
 }
 
 /** Keep only public platform share URLs, never CDN signatures or direct media credentials. */
@@ -92,6 +109,18 @@ function parseThread(value: unknown): AiThreadEntry[] | undefined {
 	return entries.length > 0 ? entries : undefined
 }
 
+function parseReadingDraft(value: unknown): ReadingDraft | undefined {
+	if (typeof value !== 'object' || value === null) return undefined
+	const draft = value as Record<string, unknown>
+	if (typeof draft.text !== 'string' || typeof draft.source !== 'string' || typeof draft.skillVersion !== 'string' || !isAgentId(draft.agent))
+		return undefined
+	const annotations = parseReadingAnnotations(draft.annotations, draft.text)
+	return {
+		text: draft.text, source: draft.source, agent: draft.agent, skillVersion: draft.skillVersion,
+		...(annotations.length ? { annotations } : {}),
+	}
+}
+
 export interface TranscriptEntry {
 	/** absolute path of the .vibe.json file (inside its project folder, for non-legacy saves) */
 	path: string
@@ -101,6 +130,8 @@ export interface TranscriptEntry {
 	createdAt: Date
 	/** Updated stable media path when returned by renameTranscript. */
 	mediaPath?: string
+	collection?: CollectionMembership
+	grouping?: TranscriptGrouping
 }
 
 export interface SaveTranscriptInput {
@@ -108,14 +139,19 @@ export interface SaveTranscriptInput {
 	sourcePath: string
 	/** Public share URL only; expiring media URLs are never saved. */
 	sourceUrl?: string
-	/** Custom root for project folders; null/undefined uses Documents/Vibe Qwen. */
+	collection?: CollectionMembership
+	planningSkill?: MediaPlanningSkillIdentity
+	/** Custom project root; otherwise use the current default or the existing legacy directory. */
 	projectsPath?: string | null
-	/** Vibe-created media is removed only after its project copy and metadata are durable. */
+	/** App-created media is removed only after its project copy and metadata are durable. */
 	moveSourceMedia?: boolean
 	segments: Segment[]
 	language?: string
 	modelPath?: string | null
+	transcriptionSource?: TranscriptionSource
 	createdAt?: Date
+	readingDraft?: ReadingDraft
+	note?: NoteDocument
 }
 
 export interface SaveTranscriptResult {
@@ -188,9 +224,22 @@ function isProjectRecordPath(path: string) {
 
 /** Absolute path of the store folder, created on demand. */
 export async function transcriptsFolder(projectsPath?: string | null): Promise<string> {
-	const folder = projectsPath || (await pathApi.join(await pathApi.documentDir(), TRANSCRIPTS_FOLDER))
+	const folder = await resolveProjectsFolder(projectsPath)
 	if (!(await fs.exists(folder))) await fs.mkdir(folder, { recursive: true })
 	return folder
+}
+
+/** Match the native settings default without moving or hiding existing projects. */
+async function resolveProjectsFolder(projectsPath?: string | null): Promise<string> {
+	if (projectsPath) return projectsPath
+	const documents = await pathApi.documentDir()
+	const current = await pathApi.join(documents, TRANSCRIPTS_FOLDER)
+	// exists() reports false on an OS permission failure. Read the parent so denied access
+	// cannot silently redirect existing projects into a new folder or hide the history.
+	const entries = await fs.readDir(documents)
+	if (entries.some((entry) => entry.name === TRANSCRIPTS_FOLDER && entry.isDirectory)) return current
+	if (entries.some((entry) => entry.name === 'Vibe Qwen' && entry.isDirectory)) return pathApi.join(documents, 'Vibe Qwen')
+	return current
 }
 
 function isRecord(value: unknown): value is TranscriptRecord {
@@ -284,7 +333,7 @@ async function reserveProjectFolder(root: string, name: string, createdAt: Date)
 
 /**
  * Store the transcribed media next to its record so the project folder stays self-contained.
- * Every source is copied first. Vibe-created staging media is removed only after final metadata is
+ * Every source is copied first. App-created staging media is removed only after final metadata is
  * durable; imported media always remains user-owned.
  */
 async function copySourceMedia(projectFolder: string, sourcePath: string): Promise<{ audioFile: string; path: string } | undefined> {
@@ -314,10 +363,15 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 			name: input.name,
 			sourcePath: input.sourcePath,
 			sourceUrl: publicSourceUrl(input.sourceUrl),
+			collection: parseCollectionMembership(input.collection),
+			planningSkill: parseMediaPlanningSkillIdentity(input.planningSkill),
 			createdAt: createdAt.toISOString(),
 			language: input.language,
 			modelPath: input.modelPath ?? null,
+			transcriptionSource: parseTranscriptionSource(input.transcriptionSource),
 			segments: input.segments,
+			readingDraft: validReadingDraft(input.readingDraft, input.segments) ? parseReadingDraft(input.readingDraft) : undefined,
+			note: parseNote(input.note),
 		}
 
 		let media: { audioFile: string; path: string } | undefined
@@ -327,13 +381,14 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 			if (input.moveSourceMedia) throw error
 			console.warn('failed to copy imported media; saving its external source path:', input.sourcePath, error)
 		}
-		if (input.moveSourceMedia && !media) throw new Error(`Vibe-created media has no usable extension: ${input.sourcePath}`)
+		if (input.moveSourceMedia && !media) throw new Error(`Sonatario-created media has no usable extension: ${input.sourcePath}`)
 
 		const record: TranscriptRecord = {
 			...baseRecord,
 			...(media ? { audioFile: media.audioFile } : {}),
 			...(input.moveSourceMedia && media ? { sourcePath: media.path } : {}),
 		}
+		if (record.collection) await writeCollectionMetadata(target, record.collection)
 		await writeRecordAtomic(target, record)
 
 		if (input.moveSourceMedia) {
@@ -354,11 +409,11 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 
 /**
  * Every saved transcript, newest first: project folders plus legacy flat files. Reads folder and
- * file *names* only — never the records themselves.
+ * file names plus small optional collection sidecars — never the transcript bodies.
  */
-export async function listTranscripts(projectsPath?: string | null): Promise<TranscriptEntry[]> {
+export async function listTranscripts(projectsPath?: string | null, onError?: (error: unknown) => void): Promise<TranscriptEntry[]> {
 	try {
-		const folder = projectsPath || (await pathApi.join(await pathApi.documentDir(), TRANSCRIPTS_FOLDER))
+		const folder = await resolveProjectsFolder(projectsPath)
 		if (!(await fs.exists(folder))) return []
 		const entries = await fs.readDir(folder)
 		const found: TranscriptEntry[] = []
@@ -367,17 +422,22 @@ export async function listTranscripts(projectsPath?: string | null): Promise<Tra
 				const record = await pathApi.join(folder, entry.name, TRANSCRIPT_FILENAME)
 				if (!(await fs.exists(record))) continue
 				const { name, createdAt } = parseStamp(entry.name)
-				found.push({ path: record, name, createdAt })
+				const collection = await readCollectionMetadata(record)
+				const grouping = await readTranscriptGrouping(record)
+				found.push({ path: record, name, createdAt, ...(collection ? { collection } : {}), ...(grouping ? { grouping } : {}) })
 				continue
 			}
 			if (!entry.name.endsWith(TRANSCRIPT_EXTENSION)) continue
 			const stem = entry.name.slice(0, -TRANSCRIPT_EXTENSION.length)
 			const { name, createdAt } = parseStamp(stem)
-			found.push({ path: await pathApi.join(folder, entry.name), name, createdAt })
+			const record = await pathApi.join(folder, entry.name)
+			const grouping = await readTranscriptGrouping(record)
+			found.push({ path: record, name, createdAt, ...(grouping ? { grouping } : {}) })
 		}
 		return found.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.path.localeCompare(a.path))
 	} catch (error) {
 		console.warn('failed to list transcripts:', error)
+		onError?.(error)
 		return []
 	}
 }
@@ -391,14 +451,17 @@ export async function readTranscript(path: string): Promise<TranscriptRecord | n
 			console.warn('skipping malformed transcript:', path)
 			return null
 		}
-		return {
+		const record: TranscriptRecord = {
 			version: typeof parsed.version === 'number' ? parsed.version : TRANSCRIPT_VERSION,
 			name: parsed.name,
 			sourcePath: typeof parsed.sourcePath === 'string' ? parsed.sourcePath : '',
 			sourceUrl: publicSourceUrl(parsed.sourceUrl),
+			collection: parseCollectionMembership(parsed.collection),
+			planningSkill: parseMediaPlanningSkillIdentity(parsed.planningSkill),
 			createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date(0).toISOString(),
 			language: typeof parsed.language === 'string' ? parsed.language : undefined,
 			modelPath: typeof parsed.modelPath === 'string' ? parsed.modelPath : null,
+			transcriptionSource: parseTranscriptionSource(parsed.transcriptionSource),
 			audioFile: typeof parsed.audioFile === 'string' && parsed.audioFile ? basename(parsed.audioFile) : undefined,
 			segments: parsed.segments.filter(
 				(segment): segment is Segment => typeof segment === 'object' && segment !== null && typeof (segment as Segment).text === 'string',
@@ -406,7 +469,11 @@ export async function readTranscript(path: string): Promise<TranscriptRecord | n
 			speakerNames: parseSpeakerNames(parsed.speakerNames),
 			summary: typeof parsed.summary === 'string' ? parsed.summary : undefined,
 			thread: parseThread(parsed.thread),
+			readingDraft: parseReadingDraft(parsed.readingDraft),
+			note: parseNote(parsed.note),
 		}
+		if (!validReadingDraft(record.readingDraft, record.segments, record.speakerNames)) record.readingDraft = undefined
+		return record
 	} catch (error) {
 		console.warn('failed to read transcript:', path, error)
 		return null
@@ -439,52 +506,40 @@ export async function updateTranscriptSegments(
 	segments: Segment[],
 	transcription?: { modelPath: string | null; language: string },
 ): Promise<boolean> {
-	try {
-		const record = await readTranscript(path)
-		if (!record) return false
-		await writeRecordAtomic(path, { ...record, ...transcription, segments })
-		return true
-	} catch (error) {
-		console.warn('failed to update transcript segments:', path, error)
-		return false
-	}
+	return updateTranscriptContent(path, { ...transcription, segments })
 }
 
 /** Store the speaker names alongside an already saved transcript. @returns whether it was written. */
 export async function updateTranscriptSpeakerNames(path: string, speakerNames: SpeakerNames): Promise<boolean> {
-	try {
-		const record = await readTranscript(path)
-		if (!record) return false
-		await writeRecordAtomic(path, { ...record, speakerNames })
-		return true
-	} catch (error) {
-		console.warn('failed to update transcript speaker names:', path, error)
-		return false
-	}
+	return updateTranscriptContent(path, { speakerNames })
 }
 
 /** Store the question-and-answer thread alongside an already saved transcript. */
 export async function updateTranscriptThread(path: string, thread: AiThreadEntry[]): Promise<boolean> {
-	try {
-		const record = await readTranscript(path)
-		if (!record) return false
-		await writeRecordAtomic(path, { ...record, thread: thread.length > 0 ? thread : undefined })
-		return true
-	} catch (error) {
-		console.warn('failed to update transcript thread:', path, error)
-		return false
-	}
+	return updateTranscriptContent(path, { thread: thread.length > 0 ? thread : undefined })
 }
 
 /** Store the AI summary alongside an already saved transcript. @returns whether it was written. */
 export async function updateTranscriptSummary(path: string, summary: string): Promise<boolean> {
+	return updateTranscriptContent(path, { summary })
+}
+
+/** The queue serializes updates per job and supplies its newest complete editable snapshot. */
+export type TranscriptContent = Partial<Pick<TranscriptRecord, 'segments' | 'speakerNames' | 'summary' | 'thread' | 'readingDraft' | 'note' | 'modelPath' | 'language' | 'transcriptionSource'>>
+
+export async function updateTranscriptContent(path: string, content: TranscriptContent): Promise<boolean> {
 	try {
 		const record = await readTranscript(path)
 		if (!record) return false
-		await writeRecordAtomic(path, { ...record, summary })
+		const next = { ...record, ...content }
+		if (content.note !== undefined && !parseNote(content.note)) return false
+		next.note = parseNote(next.note)
+		if (!validReadingDraft(next.readingDraft, next.segments, next.speakerNames)) next.readingDraft = undefined
+		else next.readingDraft = parseReadingDraft(next.readingDraft)
+		await writeRecordAtomic(path, next)
 		return true
 	} catch (error) {
-		console.warn('failed to update transcript summary:', path, error)
+		console.warn('failed to update transcript content:', path, error)
 		return false
 	}
 }
@@ -510,6 +565,8 @@ export async function deleteTranscript(path: string): Promise<boolean> {
 			return true
 		}
 		await fs.remove(path)
+		await removeTranscriptGrouping(path)
+		await removeIllustratedAttachments(path)
 		return true
 	} catch (error) {
 		console.warn('failed to delete transcript:', path, error)
@@ -518,7 +575,7 @@ export async function deleteTranscript(path: string): Promise<boolean> {
 }
 
 /**
- * Remove every saved transcript in the projects folder. The folder itself stays — only what Vibe
+ * Remove every saved transcript in the projects folder. The folder itself stays — only what Sonatario
  * put there goes, so anything else the user keeps alongside it survives.
  * @returns how many were deleted and how many resisted.
  */
@@ -547,6 +604,7 @@ export async function renameTranscript(path: string, newName: string): Promise<T
 		const record = await readTranscript(path)
 		if (!record) return null
 		const stem = toFileStem(newName)
+		const grouping = await readTranscriptGrouping(path)
 
 		if (isProjectRecordPath(path)) {
 			const projectFolder = await pathApi.dirname(path)
@@ -593,6 +651,8 @@ export async function renameTranscript(path: string, newName: string): Promise<T
 			return {
 				path: target,
 				name: stem,
+				...(record.collection ? { collection: record.collection } : {}),
+				...(grouping ? { grouping } : {}),
 				createdAt: parseStamp(folderName).createdAt,
 				mediaPath: record.audioFile ? await pathApi.join(renamedFolder, record.audioFile) : record.sourcePath,
 			}
@@ -612,9 +672,24 @@ export async function renameTranscript(path: string, newName: string): Promise<T
 			}
 		}
 		await writeRecordAtomic(target, { ...record, name: stem })
-		if (target === path) return { path, name: stem, createdAt: parseStamp(oldStem).createdAt, mediaPath: record.sourcePath }
-		await fs.remove(path)
-		return { path: target, name: stem, createdAt: parseStamp(target.slice(0, -TRANSCRIPT_EXTENSION.length)).createdAt, mediaPath: record.sourcePath }
+		const metadata = { ...(record.collection ? { collection: record.collection } : {}), ...(grouping ? { grouping } : {}) }
+		if (target === path) return { path, name: stem, createdAt: parseStamp(oldStem).createdAt, mediaPath: record.sourcePath, ...metadata }
+		let movedGrouping = false
+		let movedIllustrations = false
+		try {
+			await renameTranscriptGrouping(path, target)
+			movedGrouping = true
+			await renameIllustratedAttachments(path, target)
+			movedIllustrations = true
+			await fs.remove(path)
+		} catch (error) {
+			try { if (movedIllustrations) await renameIllustratedAttachments(target, path) }
+			catch { console.error('failed to roll back legacy illustrated attachments') }
+			try { if (movedGrouping) await renameTranscriptGrouping(target, path); await fs.remove(target) }
+			catch { console.error('failed to roll back legacy transcript rename') }
+			throw error
+		}
+		return { path: target, name: stem, createdAt: parseStamp(target.slice(0, -TRANSCRIPT_EXTENSION.length)).createdAt, mediaPath: record.sourcePath, ...metadata }
 	} catch (error) {
 		console.warn('failed to rename transcript:', path, error)
 		return null

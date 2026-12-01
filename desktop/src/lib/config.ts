@@ -1,7 +1,6 @@
-export const repoURL = 'https://github.com/funkaikai/vibe'
-// 产品文档随当前开发分支更新，避免打开尚未迁移的 main 分支或未发布的发行版。
-export const projectURL = `${repoURL}/tree/fork/macos-baseline`
-const productDocsURL = `${repoURL}/blob/fork/macos-baseline`
+export const repoURL = 'https://github.com/funkaikai/sonatario'
+export const projectURL = `${repoURL}/tree/sonatario-v3.2.2-beta.1`
+const productDocsURL = `${repoURL}/blob/sonatario-v3.2.2-beta.1`
 export const aboutURL = `${productDocsURL}/README.md`
 export const usageDocURL = `${productDocsURL}/HOMEPAGE.md`
 export const modelsDocURL = `${productDocsURL}/QWEN.md`
@@ -32,15 +31,12 @@ export const modelUrls: Record<'default' | 'hebrew', ModelDownload[]> = {
 	default: [
 		{ url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin' },
 		{ url: 'https://huggingface.co/vibe-app/whisper-large-v3-turbo-gguf/resolve/main/ggml-large-v3-turbo.bin' }, // Hugging Face fallback
-		{ url: 'https://github.com/thewh1teagle/vibe/releases/download/model-files-v1.0/ggml-large-v3-turbo.bin' }, // GitHub fallback
 	],
 	hebrew: [{ url: 'https://huggingface.co/ivrit-ai/whisper-large-v3-turbo-ggml/resolve/main/ggml-model.bin' }],
 }
 
 export const embeddingModelFilename = 'wespeaker_en_voxceleb_CAM++.onnx'
 export const segmentModelFilename = 'segmentation-3.0.onnx'
-export const embeddingModelUrl = 'https://github.com/thewh1teagle/vibe/releases/download/v0.0.1/wespeaker_en_voxceleb_CAM++.onnx'
-export const segmentModelUrl = 'https://github.com/thewh1teagle/vibe/releases/download/v0.0.1/segmentation-3.0.onnx'
 
 /**
  * Diarization runs NVIDIA Sortformer on ggml now, not ONNX Runtime, so this is a GGUF built from
@@ -63,18 +59,11 @@ export const diarizeModelIntegrity: ModelIntegrity = {
 export const vadModelFilename = 'ggml-silero-v6.2.0.bin'
 export const vadModelUrl = 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin'
 
-export const llmApiKeyUrl = 'https://console.anthropic.com/settings/keys'
-export const llmDefaultMaxTokens = 8192 // https://docs.anthropic.com/en/docs/about-claude/models
-export const llmLimitsUrl = 'https://console.anthropic.com/settings/limits'
-export const llmCostUrl = 'https://console.anthropic.com/settings/cost'
-
 export const ytDlpAssetNames: Record<string, string> = {
 	'windows-x86_64': 'yt-dlp.exe',
 	'windows-aarch64': 'yt-dlp_arm64.exe',
 	'linux-x86_64': 'yt-dlp_linux',
 	'linux-aarch64': 'yt-dlp_linux_aarch64',
-	'macos-x86_64': 'yt-dlp_macos',
-	'macos-aarch64': 'yt-dlp_macos',
 }
 
 export function ytDlpDownloadUrl(version: string, key: string): string {

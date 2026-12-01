@@ -12,16 +12,9 @@ task website {
     pnpm dev
 }
 
-# Build the website into website/dist, the way the deploy workflow does.
+# Build the current product website into website/dist for static hosting.
 task website-build {
     cd website
-    pnpm install
-    # Rewrites the download links to point at the current release. Needs
-    # GH_TOKEN in CI; unauthenticated it falls back to the public API.
-    uv run ../scripts/website_links.py
-    # The docs are served from the site, so they are copied in rather than
-    # linked. Removed first so a deleted page does not survive in dist.
-    remove public/docs
-    copy ../docs public/docs
+    pnpm install --frozen-lockfile
     pnpm build
 }

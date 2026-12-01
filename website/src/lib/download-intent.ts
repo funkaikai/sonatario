@@ -5,7 +5,7 @@
  * other buttons hand the click to it through this event instead of scrolling
  * to a spot the visitor may already be looking at.
  */
-const EVENT = 'vibe:download'
+const EVENT = 'sonatario:download'
 
 export function requestDownload() {
 	window.dispatchEvent(new Event(EVENT))

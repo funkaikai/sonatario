@@ -20,6 +20,12 @@ export function autoProjectName(name: string, source: ProjectSource = 'file'): s
 	return `${sourcePrefixes[source]}${withoutMediaExtension(name)}`
 }
 
+/** Source marks replace the old automatic prefixes in the recents list, including older saves. */
+export function projectDisplayName(name: string): string {
+	const prefix = Object.values(sourcePrefixes).find((value) => name.startsWith(value))
+	return prefix && name.slice(prefix.length).trim() ? name.slice(prefix.length) : name
+}
+
 /** Turn the visible project title into a safe, recognizable export filename. */
 export function projectExportFilename(name: string, extension: string): string {
 	const cleaned = withoutMediaExtension(name)

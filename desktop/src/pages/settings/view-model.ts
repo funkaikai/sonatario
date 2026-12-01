@@ -1,6 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
 import { ask, open } from '@tauri-apps/plugin-dialog'
-import { openUrl } from '@tauri-apps/plugin-opener'
 import { platform } from '@tauri-apps/plugin-os'
 import { useEffect, useRef, useState } from 'react'
 import { m } from '~/paraglide/messages.js'
@@ -11,17 +10,16 @@ import * as config from '~/lib/config'
 import { NamedPath } from '~/lib/types'
 import { openFeedback, resetApp } from '~/lib/app'
 import { usePreferenceProvider } from '~/providers/preference'
-import { isModelLocked } from '~/lib/model-lock'
+import { isModelLocked, lockModel } from '~/lib/model-lock'
 import { useModelGates } from '~/providers/model-gates'
 import { useToastProvider } from '~/providers/toast'
-import { testConnection } from '~/lib/ai'
 import { UnlistenFn, listen } from '@tauri-apps/api/event'
 import { useNavigate } from 'react-router-dom'
-import { load } from '@tauri-apps/plugin-store'
 import { useStoreValue } from '~/lib/use-store-value'
 import { collectLogs, getPrettyVersion } from '~/lib/logs'
 import { cleanupPartialDownloads, isModelFileUsable, listInstalledModels, type InstalledModel, type ModelMetadata } from '~/lib/model'
 import { buildSkill, installSkill, type SkillTarget } from '~/lib/skill'
+import { saveLocalQwenModel } from '~/lib/qwen'
 
 export interface GpuDevice {
 	index: number
@@ -30,17 +28,8 @@ export interface GpuDevice {
 	type: string
 }
 
-async function openModelPath() {
-	const dst = await invoke<string>('get_models_folder')
-	invoke('open_path', { path: dst })
-}
-
 async function openSelectedModel(path: string | null) {
 	if (path) await invoke('open_path', { path })
-}
-
-async function openModelsUrl() {
-	openUrl(config.modelsDocURL)
 }
 
 async function reportIssue() {
@@ -76,8 +65,9 @@ export function viewModel() {
 	const [appVersion, setAppVersion] = useState('')
 	const [defaultProjectsPath, setDefaultProjectsPath] = useState<string>('')
 	const preference = usePreferenceProvider()
+	const latestPreference = useRef(preference)
+	latestPreference.current = preference
 	const listenersRef = useRef<UnlistenFn[]>([])
-	const [downloadURL, setDownloadURL] = useState('')
 	const [apiBaseUrl, setApiBaseUrl] = useState<string | null>(null)
 	const [isStartingApiServer, setIsStartingApiServer] = useState(false)
 	const [isStoppingApiServer, setIsStoppingApiServer] = useState(false)
@@ -86,35 +76,10 @@ export function viewModel() {
 	const navigate = useNavigate()
 	const progressToast = useToastProvider()
 	const modelGates = useModelGates()
-	/** Result of the last AI connection test, shown inline next to the button. */
-	const [aiTest, setAiTest] = useState<{ status: 'testing' } | { status: 'ok'; ms: number } | { status: 'error'; error: string } | null>(null)
-	const [aiErrorCopied, setAiErrorCopied] = useState(false)
-	const aiErrorCopyTimer = useRef<number | null>(null)
 
 	function parseIntOr(value: string, fallback: number) {
 		const n = parseInt(value, 10)
 		return Number.isNaN(n) ? fallback : n
-	}
-
-	async function testAi() {
-		setAiTest({ status: 'testing' })
-		const result = await testConnection(preference.ai.connection)
-		if (result.ok) setAiTest({ status: 'ok', ms: result.ms })
-		else {
-			console.error('AI connection test failed:', result.error)
-			setAiTest({ status: 'error', error: result.error })
-		}
-	}
-
-	function copyAiError() {
-		if (aiTest?.status !== 'error') return
-		clipboard.writeText(aiTest.error)
-		setAiErrorCopied(true)
-		if (aiErrorCopyTimer.current) window.clearTimeout(aiErrorCopyTimer.current)
-		aiErrorCopyTimer.current = window.setTimeout(() => {
-			setAiErrorCopied(false)
-			aiErrorCopyTimer.current = null
-		}, 2000)
 	}
 
 	async function askAndReset() {
@@ -122,13 +87,6 @@ export function viewModel() {
 		if (yes) {
 			resetApp()
 		}
-	}
-
-	async function downloadModel() {
-		if (!downloadURL) {
-			return
-		}
-		navigate('/setup', { state: { downloadURL } })
 	}
 
 	async function loadMeta() {
@@ -141,13 +99,14 @@ export function viewModel() {
 	}
 
 	async function loadModels() {
+		const selectedPath = latestPreference.current.modelPath
 		const installed = await listInstalledModels()
 		const found = installed.filter((model) => model.valid)
 		setModels(found)
 		setCorruptModels(installed.filter((model) => !model.valid))
 		// A file that fails its integrity check is not a model the app can select, even though it
 		// sits in the folder with the right extension.
-		if (preference.modelPath && !found.some((model) => model.path === preference.modelPath)) {
+		if (selectedPath && latestPreference.current.modelPath === selectedPath && !found.some((model) => model.path === selectedPath)) {
 			preference.setModelPath(null)
 		}
 	}
@@ -226,6 +185,17 @@ export function viewModel() {
 		preference.setModelPath(modelPath)
 	}
 
+	async function saveQwenDirectory(modelPath: string) {
+		if (isModelLocked()) throw new Error('任务处理中，请结束当前任务后再保存模型。')
+		const unlock = lockModel()
+		try {
+			const selection = await saveLocalQwenModel(modelPath)
+			preference.setModelMetadata(selection.metadata)
+			applyModelLanguage(selection.metadata)
+			return selection
+		} finally { unlock() }
+	}
+
 	async function changeProjectsPath() {
 		const path = await open({ directory: true, multiple: false })
 		if (path) {
@@ -235,17 +205,6 @@ export function viewModel() {
 
 	async function resetProjectsPath() {
 		preference.setProjectsPath(null)
-	}
-
-	async function changeModelsFolder() {
-		const path = await open({ directory: true, multiple: false })
-		if (path) {
-			const store = await load(config.storeFilename)
-			await store.set('models_folder', path)
-			await store.save()
-			await loadModels()
-			await getDefaultModel()
-		}
 	}
 
 	async function onWindowFocus() {
@@ -345,15 +304,6 @@ export function viewModel() {
 		}
 	}, [])
 
-	// A changed connection makes the last test result stale.
-	useEffect(() => setAiTest(null), [preference.ai.connection])
-
-	useEffect(() => {
-		return () => {
-			if (aiErrorCopyTimer.current) window.clearTimeout(aiErrorCopyTimer.current)
-		}
-	}, [])
-
 	useEffect(() => {
 		const unlisten = listen<[number, number]>('download_progress', (event) => {
 			const [current, total] = event.payload
@@ -368,9 +318,6 @@ export function viewModel() {
 		copyLogs,
 		isLogToFileSet,
 		setLogToFile,
-		downloadModel,
-		downloadURL,
-		setDownloadURL,
 		apiBaseUrl,
 		isStartingApiServer,
 		isStoppingApiServer,
@@ -382,9 +329,7 @@ export function viewModel() {
 		revealConfigFile,
 		preference: preference,
 		askAndReset,
-		openModelPath,
 		openSelectedModel,
-		openModelsUrl,
 		revealLogs,
 		revealTemp,
 		models,
@@ -394,16 +339,12 @@ export function viewModel() {
 		reportIssue,
 		loadModels,
 		selectModel,
-		changeModelsFolder,
+		saveQwenDirectory,
 		changeProjectsPath,
 		resetProjectsPath,
 		defaultProjectsPath,
 		gpuDevices,
 		isMacOS,
-		aiTest,
-		aiErrorCopied,
-		testAi,
-		copyAiError,
 		toggleDiarization: modelGates.toggleDiarization,
 		handleStableTimestampsToggle: modelGates.toggleStableTimestamps,
 		parseIntOr,

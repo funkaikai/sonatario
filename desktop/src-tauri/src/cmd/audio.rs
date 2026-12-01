@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Listener};
 
+use crate::cloud_asr::live_capture::{self, AudioTap};
 use crate::error::LogError;
 use crate::ffmpeg::{get_local_time, random_string};
 
@@ -148,10 +149,24 @@ fn remove_recording_intermediates(paths: impl IntoIterator<Item = PathBuf>, keep
 
 #[tauri::command]
 /// Record audio from the given devices, store to wav, merge with ffmpeg, and return path
-pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, recording_name: Option<String>) -> Result<()> {
+pub async fn start_record(
+    app_handle: AppHandle,
+    devices: Vec<AudioDevice>,
+    recording_name: Option<String>,
+    realtime_session_id: Option<String>,
+) -> Result<()> {
     if devices.is_empty() {
         bail!("At least one audio device is required");
     }
+    struct CaptureSetupGuard(Option<String>);
+    impl Drop for CaptureSetupGuard {
+        fn drop(&mut self) {
+            if let Some(session_id) = &self.0 {
+                live_capture::stop(session_id);
+            }
+        }
+    }
+    let mut setup_guard = CaptureSetupGuard(realtime_session_id.clone());
     let host = cpal::default_host();
 
     let mut wav_paths: Vec<(PathBuf, u32)> = Vec::new();
@@ -185,13 +200,21 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
         stream_writers.push(writer.clone());
         let writer_2 = writer.clone();
 
-        let stream = build_input_stream(&device, config, writer_2, meter.clone())?;
-        stream.play()?;
-        tracing::debug!("Stream started playing");
+        let tap = realtime_session_id
+            .as_deref()
+            .map(|session_id| live_capture::tap(session_id, config.sample_rate(), config.channels()))
+            .transpose()?;
+        let stream = build_input_stream(&device, config, writer_2, meter.clone(), tap)?;
 
         let stream_handle = Arc::new(Mutex::new(Some(StreamHandle(stream))));
         stream_handles.push(stream_handle.clone());
         tracing::debug!("Stream handle created");
+    }
+
+    // Build both streams before playing either, so their taps share one capture clock.
+    for handle in &stream_handles {
+        let guard = handle.lock().map_err(|_| eyre!("Cannot start recording stream"))?;
+        guard.as_ref().context("Missing recording stream")?.0.play()?;
     }
 
     let app_handle_clone = app_handle.clone();
@@ -211,6 +234,9 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
                     writer.finalize().map_err(|e| eyre!("{:?}", e)).log_error();
                 }
             }
+        }
+        if let Some(session_id) = &realtime_session_id {
+            live_capture::stop(session_id);
         }
 
         let Some(best_raw) = best_raw_capture(&wav_paths) else {
@@ -289,12 +315,15 @@ pub async fn start_record(app_handle: AppHandle, devices: Vec<AudioDevice>, reco
                     "path": output.to_string_lossy(),
                     "name": output.file_name().map(|n| n.to_str().unwrap_or_default()).unwrap_or_default(),
                     "warning": warning,
+                    "realtimeSessionId": realtime_session_id,
                 }),
             )
             .map_err(|e| eyre!("{e:?}"))
             .log_error();
         crate::meeting_prompt::recording_stopped(&app_handle_clone);
     });
+
+    setup_guard.0 = None;
 
     crate::meeting_prompt::recording_started(&app_handle);
     Ok(())
@@ -329,18 +358,28 @@ fn build_input_stream_typed<T>(
     config: SupportedStreamConfig,
     writer: WavWriterHandle,
     meter: Arc<LevelMeter>,
+    mut tap: Option<AudioTap>,
 ) -> Result<Stream>
 where
     T: SizedSample + hound::Sample + FromSample<T> + Mul<Output = T> + Copy,
     f32: FromSample<T>,
 {
+    let capture_error = tap.as_ref().map(AudioTap::error_flag);
     let stream = device.build_input_stream(
         config.into(),
         move |data: &[T], _: &_| {
             meter.push(buffer_peak(data));
+            if let Some(tap) = &mut tap {
+                tap.push(data);
+            }
             write_input_data::<T, T>(data, &writer)
         },
-        |err| tracing::error!("An error occurred on stream: {}", err),
+        move |err| {
+            if let Some(flag) = &capture_error {
+                flag.fail();
+            }
+            tracing::error!("An error occurred on stream: {}", err);
+        },
         None,
     )?;
     Ok(stream)
@@ -351,12 +390,13 @@ fn build_input_stream(
     config: SupportedStreamConfig,
     writer: WavWriterHandle,
     meter: Arc<LevelMeter>,
+    tap: Option<AudioTap>,
 ) -> Result<Stream> {
     match config.sample_format() {
-        cpal::SampleFormat::I8 => build_input_stream_typed::<i8>(device, config, writer, meter),
-        cpal::SampleFormat::I16 => build_input_stream_typed::<i16>(device, config, writer, meter),
-        cpal::SampleFormat::I32 => build_input_stream_typed::<i32>(device, config, writer, meter),
-        cpal::SampleFormat::F32 => build_input_stream_typed::<f32>(device, config, writer, meter),
+        cpal::SampleFormat::I8 => build_input_stream_typed::<i8>(device, config, writer, meter, tap),
+        cpal::SampleFormat::I16 => build_input_stream_typed::<i16>(device, config, writer, meter, tap),
+        cpal::SampleFormat::I32 => build_input_stream_typed::<i32>(device, config, writer, meter, tap),
+        cpal::SampleFormat::F32 => build_input_stream_typed::<f32>(device, config, writer, meter, tap),
         sample_format => bail!("Unsupported sample format '{}'", sample_format),
     }
 }

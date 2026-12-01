@@ -107,6 +107,7 @@ async function runDownloadTicks(abortEvent: string): Promise<boolean> {
 
 function runTranscribe(
 	options: Record<string, unknown>,
+	requestId?: string,
 ): Promise<{ processing_time: { secs: number; nanos: number }; segments: Segment[]; word_segments: undefined }> {
 	return new Promise((resolve, reject) => {
 		if (!fileExists(options.path)) {
@@ -148,8 +149,10 @@ function runTranscribe(
 			const segment = segments[index]
 			index += 1
 			emitMockEvent('transcribe_progress', Math.round((index / segments.length) * 100))
+			if (requestId) emitMockEvent('local_transcribe_progress', { requestId, progress: Math.round((index / segments.length) * 100) })
 			if (segment) {
 				emitMockEvent('new_segment', segment)
+				if (requestId) emitMockEvent('local_transcribe_segment', { requestId, segment })
 			}
 			if (index >= segments.length) {
 				settled = true
@@ -162,7 +165,7 @@ function runTranscribe(
 			}
 		}
 
-		unsub = onMockEvent('abort_transcribe', onAbort)
+		unsub = onMockEvent(requestId ? `abort_transcribe:${requestId}` : 'abort_transcribe', onAbort)
 		emitMockEvent('transcribe_progress', 0)
 		timer = setInterval(tick, TRANSCRIBE_SEGMENT_INTERVAL_MS)
 	})
@@ -193,8 +196,9 @@ export const serverHandlers: CommandHandlerMap = {
 
 	transcribe: (args) => {
 		const options = (args.options ?? {}) as Record<string, unknown>
-		return runTranscribe(options)
+		return runTranscribe(options, typeof args.requestId === 'string' ? args.requestId : undefined)
 	},
+	cancel_local_transcription: (args) => { emitMockEvent(`abort_transcribe:${String(args.requestId)}`, undefined) },
 
 	download_model: async (args) => {
 		const path = String(args.path ?? `${MODELS_FOLDER}/${DEFAULT_MODEL_FILE}`)

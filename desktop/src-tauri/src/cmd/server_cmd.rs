@@ -248,9 +248,13 @@ pub async fn start_api_server(
         .store(crate::config::STORE_FILENAME)?
         .get("model.path")
         .and_then(|value| value.as_str().map(PathBuf::from));
+    let registered_qwen = app_handle
+        .store(crate::config::STORE_FILENAME)?
+        .get("model.qwenPath")
+        .and_then(|value| value.as_str().map(PathBuf::from));
     if selected_model
         .as_ref()
-        .is_some_and(|path| path.file_name().is_some_and(|name| name == "Qwen3-ASR-1.7B"))
+        .is_some_and(|path| Some(path) == registered_qwen.as_ref() || path.file_name().is_some_and(|name| name == "Qwen3-ASR-1.7B"))
     {
         bail!("当前 Qwen 模型仅支持本机转写，暂不提供 HTTP API");
     }

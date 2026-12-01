@@ -12,24 +12,67 @@ export interface LegacyLlmConfig {
 	openaiApiKey?: string
 }
 
-/**
- * AI in Vibe: one connection, separate tasks.
- *
- * The connection is where the model lives. A task is one thing Vibe asks it to do, with
- * its own switch and its own prompt, so tuning the summary never changes what dictation
- * does to a sentence. Prompts belong to tasks, so changing the platform keeps them.
- */
+export type AgentId = 'dsh' | 'claude' | 'codex' | 'gemini' | 'opencode'
 
-export type AiPlatform = 'ollama' | 'claude' | 'openai'
+export const BUNDLED_DSH = 'bundled:dsh'
+
+/** 安装、登录与模型服务配置由各 CLI 管理；这里仅保存应用的选择和覆盖值。 */
+export interface AgentConfig {
+	executable: string
+	model: string
+}
+
+export const AGENTS = [
+	{
+		id: 'dsh',
+		name: 'DeepSeek Harness (DSH)',
+		command: 'dsh',
+		installUrl: 'https://github.com/deepseek-ai/deepseek-harness',
+		loginHint: '填写 DeepSeek API Key 后使用。',
+	},
+	{
+		id: 'claude',
+		name: 'Claude Code',
+		command: 'claude',
+		installUrl: 'https://code.claude.com/docs/en/setup',
+		loginHint: '在终端运行 claude，按提示完成登录。',
+	},
+	{ id: 'codex', name: 'Codex', command: 'codex', installUrl: 'https://developers.openai.com/codex/cli/', loginHint: '在终端运行 codex login，完成登录。' },
+	{
+		id: 'gemini',
+		name: 'Gemini CLI',
+		command: 'gemini',
+		installUrl: 'https://geminicli.com/docs/get-started/installation/',
+		loginHint: '在终端运行 gemini，按提示完成登录。',
+	},
+	{
+		id: 'opencode',
+		name: 'OpenCode',
+		command: 'opencode',
+		installUrl: 'https://opencode.ai/docs/',
+		loginHint: '在终端运行 opencode auth login，配置服务商。',
+	},
+] as const satisfies ReadonlyArray<{ id: AgentId; name: string; command: string; installUrl: string; loginHint: string }>
+
+export function isAgentId(value: unknown): value is AgentId {
+	return AGENTS.some((agent) => agent.id === value)
+}
 
 export interface AiConnection {
-	platform: AiPlatform
-	model: string
+	agent: AgentId | null
 	contextTokens: number
-	claudeApiKey: string
-	ollamaBaseUrl: string
-	openaiBaseUrl: string
-	openaiApiKey: string
+	agents: Record<AgentId, AgentConfig>
+}
+
+/** A preferred/default CLI or an installation probe alone does not opt into automatic text processing. */
+export function hasConfiguredAgent(connection?: {
+	agent?: string | null
+	agents?: Partial<Record<AgentId, Partial<AgentConfig>>>
+} | null): boolean {
+	if (!isAgentId(connection?.agent)) return false
+	const executable = connection.agents?.[connection.agent]?.executable
+	if (connection.agent === 'dsh') return executable === BUNDLED_DSH
+	return typeof executable === 'string' && Boolean(executable.trim())
 }
 
 export interface AiTask {
@@ -40,6 +83,7 @@ export interface AiTask {
 }
 
 export interface AiSettings {
+	version: 2
 	connection: AiConnection
 	tasks: {
 		summary: AiTask & { autoOnFinish: boolean }
@@ -111,14 +155,17 @@ export function presetPrompt(id: string) {
 }
 
 export const DEFAULT_AI: AiSettings = {
+	version: 2,
 	connection: {
-		platform: 'claude',
-		model: defaultModel('claude'),
+		agent: 'dsh',
 		contextTokens: 65_536,
-		claudeApiKey: '',
-		ollamaBaseUrl: 'http://localhost:11434',
-		openaiBaseUrl: 'https://api.openai.com/v1',
-		openaiApiKey: '',
+		agents: {
+			dsh: { executable: '', model: '' },
+			claude: { executable: '', model: '' },
+			codex: { executable: '', model: '' },
+			gemini: { executable: '', model: '' },
+			opencode: { executable: '', model: '' },
+		},
 	},
 	tasks: {
 		summary: { enabled: false, autoOnFinish: false, preset: 'summary', prompt: presetPrompt('summary') },
@@ -126,45 +173,85 @@ export const DEFAULT_AI: AiSettings = {
 	},
 }
 
-/** The default model for a platform, so switching platforms never leaves a Claude model on Ollama. */
-export function defaultModel(platform: AiPlatform) {
-	return platform === 'ollama' ? 'gemma4:e2b' : platform === 'openai' ? 'gpt-5.6-luna' : 'claude-sonnet-5'
-}
-
 /** Old `%s` prompts become `{transcript}` or `{text}`; anything else is left alone. */
 export function modernizePrompt(prompt: string, task: 'summary' | 'dictation') {
 	return prompt.replace(/%s/g, task === 'summary' ? PLACEHOLDERS.transcript : PLACEHOLDERS.text)
 }
 
-/**
- * The single `summarize.llm` object that served both summaries and dictation becomes a
- * connection plus two tasks. Its prompt was written for summaries, so it goes there;
- * dictation gets the punctuation preset, on only if the old switch was on, since that
- * switch used to run the summary prompt over dictated text.
- */
-export function migrateLegacy(legacy: LegacyLlmConfig | null | undefined, autoSummarizeOnFinish = false): AiSettings {
-	if (!legacy || typeof legacy !== 'object') return DEFAULT_AI
-	const platform: AiPlatform = legacy.platform === 'ollama' || legacy.platform === 'openai' ? legacy.platform : 'claude'
-	const prompt = legacy.prompt?.trim() ? modernizePrompt(legacy.prompt, 'summary') : presetPrompt('summary')
+function record(value: unknown): Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+function contextBudget(value: unknown) {
+	return typeof value === 'number' && Number.isFinite(value) && value >= 4_096 && value <= 1_048_576 ? Math.floor(value) : DEFAULT_AI.connection.contextTokens
+}
+
+function normalizeTask(value: unknown, fallback: AiTask): AiTask {
+	const task = record(value)
+	return {
+		enabled: typeof task.enabled === 'boolean' ? task.enabled : fallback.enabled,
+		preset: typeof task.preset === 'string' && task.preset ? task.preset : fallback.preset,
+		prompt: typeof task.prompt === 'string' ? task.prompt : fallback.prompt,
+	}
+}
+
+/** 旧配置仅迁移任务和预算；HTTP 凭据和模型名称不能成为 CLI 配置。 */
+export function migrateLegacy(legacy: unknown, autoSummarizeOnFinish = false): AiSettings {
+	const old = record(legacy)
+	const prompt = typeof old.prompt === 'string' && old.prompt.trim() ? modernizePrompt(old.prompt, 'summary') : presetPrompt('summary')
 	const isDefault = presets.some((preset) => preset.task === 'summary' && preset.prompt === prompt)
 	return {
+		version: 2,
 		connection: {
-			platform,
-			model: legacy.model || defaultModel(platform),
-			contextTokens: legacy.contextTokens ?? DEFAULT_AI.connection.contextTokens,
-			claudeApiKey: legacy.claudeApiKey ?? '',
-			ollamaBaseUrl: legacy.ollamaBaseUrl || DEFAULT_AI.connection.ollamaBaseUrl,
-			openaiBaseUrl: legacy.openaiBaseUrl || DEFAULT_AI.connection.openaiBaseUrl,
-			openaiApiKey: legacy.openaiApiKey ?? '',
+			...DEFAULT_AI.connection,
+			contextTokens: contextBudget(old.contextTokens),
+			agents: structuredClone(DEFAULT_AI.connection.agents),
 		},
 		tasks: {
 			summary: {
-				enabled: Boolean(legacy.enabled),
-				autoOnFinish: Boolean(legacy.enabled && autoSummarizeOnFinish),
+				enabled: old.enabled === true,
+				autoOnFinish: old.enabled === true && autoSummarizeOnFinish,
 				preset: isDefault ? 'summary' : 'custom',
 				prompt,
 			},
-			dictation: { ...DEFAULT_AI.tasks.dictation, enabled: Boolean(legacy.enabled) },
+			dictation: { ...DEFAULT_AI.tasks.dictation, enabled: old.enabled === true },
+		},
+	}
+}
+
+/** Normalize every read, including already-persisted `ai` values and external config edits. */
+export function normalizeAiSettings(value: unknown, legacy?: unknown, autoSummarizeOnFinish = false): AiSettings {
+	const current = record(value)
+	if (!Object.keys(current).length) return migrateLegacy(legacy, autoSummarizeOnFinish)
+	const connection = record(current.connection)
+	const tasks = record(current.tasks)
+	const summary = normalizeTask(tasks.summary, DEFAULT_AI.tasks.summary)
+	const summaryOptions = record(tasks.summary)
+	const savedAgents = current.version === 2 ? record(connection.agents) : {}
+	const agents = Object.fromEntries(
+		AGENTS.map(({ id }) => {
+			const saved = record(savedAgents[id])
+			if (id === 'dsh') return [id, { executable: saved.executable === BUNDLED_DSH ? BUNDLED_DSH : '', model: '' }]
+			return [
+				id,
+				{
+					executable: typeof saved.executable === 'string' ? saved.executable : '',
+					model: typeof saved.model === 'string' ? saved.model : '',
+				},
+			]
+		}),
+	) as Record<AgentId, AgentConfig>
+	return {
+		version: 2,
+		connection: {
+			// 保留已保存的选择或明确清除；首次配置、旧 HTTP 配置和无效值使用默认 CLI。
+			agent: current.version === 2 && (isAgentId(connection.agent) || connection.agent === null) ? connection.agent : DEFAULT_AI.connection.agent,
+			contextTokens: contextBudget(connection.contextTokens),
+			agents,
+		},
+		tasks: {
+			summary: { ...summary, autoOnFinish: typeof summaryOptions.autoOnFinish === 'boolean' ? summaryOptions.autoOnFinish : false },
+			dictation: normalizeTask(tasks.dictation, DEFAULT_AI.tasks.dictation),
 		},
 	}
 }

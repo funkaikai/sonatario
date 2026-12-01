@@ -15,7 +15,7 @@ export default defineConfig({
 		react(),
 		tailwindcss(),
 	],
-	base: '/vibe/',
+	base: process.env.VITE_BASE_PATH || '/',
 	server: {
 		fs: {
 			// Docs and changelog translations live in ../i18n and load lazily; without this the dev server refuses to transform them.

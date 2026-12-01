@@ -5,15 +5,20 @@ import {
 	ArrowLeft,
 	ArrowUpRight,
 	Bot,
+	Bookmark,
+	Captions,
 	Cpu,
 	Globe,
+	HardDrive,
 	Keyboard,
 	Mic,
 	ShieldCheck,
+	Share2,
 	SlidersHorizontal,
 	Smartphone,
 	Sparkles,
-	Terminal,
+	Network,
+	UserRound,
 	Wrench,
 	X,
 } from 'lucide-react'
@@ -38,15 +43,23 @@ import { TranscriptionSection } from './sections/transcription'
 import { TuningSection } from './sections/tuning'
 import { WhisperOptionsSection } from './sections/whisper-options'
 import { AudioProcessingSection } from './sections/audio-processing'
+import { CloudStorageSection } from './sections/cloud-storage'
+import { CloudAsrProviderPage } from './sections/cloud-asr-provider-page'
+import { NetworkProxySection } from './sections/network-proxy'
+import { ContentSharingSection } from './sections/content-sharing'
+import { MediaAuthSection } from './sections/media-auth'
+import { FavoritesSection } from './sections/favorites'
+import { SubtitlesSection } from './sections/subtitles'
+import { CLOUD_PROVIDER_LABELS, isCloudProvider, type CloudProvider } from '~/lib/cloud-asr'
 
 interface SettingsPageProps {
 	setVisible: ModifyState<boolean>
 	scrollTo?: string
 }
 
-type SectionId = 'general' | 'transcription' | 'models' | 'ai' | 'tuning' | 'recording' | 'dictation' | 'phone' | 'api' | 'privacy' | 'advanced'
+type SectionId = 'favorites' | 'general' | 'transcription' | 'subtitles' | 'cloud-storage' | 'models' | 'ai' | 'tuning' | 'recording' | 'dictation' | 'phone' | 'media-auth' | 'content-sharing' | 'network-proxy' | 'privacy' | 'advanced'
 
-type Subpage = 'auto-export' | 'ai-summary' | 'ai-dictation' | 'whisper-options' | 'audio-processing' | 'phone-pairing'
+type Subpage = 'auto-export' | 'ai-summary' | 'ai-dictation' | 'whisper-options' | 'audio-processing' | 'phone-pairing' | 'developer-api' | `cloud-${CloudProvider}`
 
 interface SettingsSection {
 	id: SectionId
@@ -66,7 +79,9 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 			{ id: 'privacy', label: m.privacy(), icon: <ShieldCheck className="h-4 w-4" /> },
 		],
 		[
-			{ id: 'transcription', label: m.transcription(), icon: <SlidersHorizontal className="h-4 w-4" /> },
+			{ id: 'subtitles', label: '字幕与转录', icon: <Captions className="h-4 w-4" /> },
+			{ id: 'transcription', label: m.navCloudEngines(), icon: <SlidersHorizontal className="h-4 w-4" /> },
+			{ id: 'cloud-storage', label: '音频对象存储', icon: <HardDrive className="h-4 w-4" /> },
 			{ id: 'models', label: m.navModels(), icon: <Bot className="h-4 w-4" /> },
 			{ id: 'tuning', label: m.navTuning(), icon: <Cpu className="h-4 w-4" /> },
 		],
@@ -75,9 +90,12 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 			{ id: 'dictation', label: m.navDictation(), icon: <Keyboard className="h-4 w-4" /> },
 			{ id: 'ai', label: m.aiSection(), icon: <Sparkles className="h-4 w-4" /> },
 			{ id: 'phone', label: m.phone(), icon: <Smartphone className="h-4 w-4" /> },
+			{ id: 'favorites', label: '收藏来源', icon: <Bookmark className="h-4 w-4" /> },
+			{ id: 'media-auth', label: 'B 站登录态', icon: <UserRound className="h-4 w-4" /> },
+			{ id: 'content-sharing', label: '内容转发', icon: <Share2 className="h-4 w-4" /> },
 		],
 		[
-			{ id: 'api', label: m.navAgents(), icon: <Terminal className="h-4 w-4" /> },
+			{ id: 'network-proxy', label: m.navNetworkProxy(), icon: <Network className="h-4 w-4" /> },
 			{ id: 'advanced', label: m.advanced(), icon: <Wrench className="h-4 w-4" /> },
 		],
 	]
@@ -85,18 +103,24 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 
 	// Pages under a section, each with its own title and a way back; no dialog over the modal.
 	const subpages: Record<Subpage, { section: SectionId; title: string }> = {
+		'developer-api': { section: 'advanced', title: '开发者接口' },
 		'whisper-options': { section: 'tuning', title: m.whisperOptions() },
 		'audio-processing': { section: 'tuning', title: m.audioProcessing() },
 		'auto-export': { section: 'transcription', title: m.autoExport() },
 		'phone-pairing': { section: 'phone', title: m.pairAPhone() },
 		'ai-summary': { section: 'ai', title: m.aiSummaryTask() },
 		'ai-dictation': { section: 'ai', title: m.aiDictationTask() },
+		'cloud-aliyun': { section: 'transcription', title: CLOUD_PROVIDER_LABELS.aliyun },
+		'cloud-volcengine': { section: 'transcription', title: CLOUD_PROVIDER_LABELS.volcengine },
+		'cloud-tencent': { section: 'transcription', title: CLOUD_PROVIDER_LABELS.tencent },
+		'cloud-iflytek': { section: 'transcription', title: CLOUD_PROVIDER_LABELS.iflytek },
 	}
 	const isSubpage = (value: string | undefined): value is Subpage => value !== undefined && value in subpages
+	const initialPage = scrollTo === 'api' ? 'developer-api' : scrollTo
 	const [activeSection, setActiveSection] = useState<SectionId>(
-		isSubpage(scrollTo) ? subpages[scrollTo].section : sections.some((s) => s.id === scrollTo) ? (scrollTo as SectionId) : 'general',
+		isSubpage(initialPage) ? subpages[initialPage].section : sections.some((s) => s.id === initialPage) ? (initialPage as SectionId) : 'general',
 	)
-	const [subpage, setSubpage] = useState<Subpage | null>(isSubpage(scrollTo) ? scrollTo : null)
+	const [subpage, setSubpage] = useState<Subpage | null>(isSubpage(initialPage) ? initialPage : null)
 	const [animateInnerNavigation, setAnimateInnerNavigation] = useState(false)
 	const reducedMotion = useReducedMotion()
 	const contentRef = useRef<HTMLDivElement>(null)
@@ -134,6 +158,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 		navigateInside(page)
 	}
 	const openPrompt = (task: AiTaskId) => openSubpage(task === 'summary' ? 'ai-summary' : 'ai-dictation')
+	const cloudProvider = subpage?.startsWith('cloud-') ? subpage.slice(6) : undefined
 
 	return (
 		<div className="flex min-h-screen items-center justify-center p-6">
@@ -215,18 +240,22 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 					</div>
 					<div ref={viewportRef} className="overflow-hidden">
 						<div ref={contentRef} className="flow-root">
+							{subpage === 'developer-api' && <ApiSection vm={vm} />}
 							{subpage === 'whisper-options' && <WhisperOptionsSection vm={vm} />}
 							{subpage === 'audio-processing' && <AudioProcessingSection vm={vm} />}
 							{subpage === 'auto-export' && <AutoExportSection vm={vm} />}
 							{subpage === 'ai-summary' && <AiPromptSection vm={vm} task="summary" />}
 							{subpage === 'ai-dictation' && <AiPromptSection vm={vm} task="dictation" />}
+							{isCloudProvider(cloudProvider) && <CloudAsrProviderPage key={cloudProvider} provider={cloudProvider} onOpenStorage={() => goTo('cloud-storage')} />}
 							{!subpage && activeSection === 'general' && <GeneralSection vm={vm} />}
 
 							{!subpage && activeSection === 'transcription' && (
-								<TranscriptionSection vm={vm} onOpenAutoExport={() => openSubpage('auto-export')} />
+								<TranscriptionSection vm={vm} onOpenAutoExport={() => openSubpage('auto-export')} onOpenProvider={(provider) => openSubpage(`cloud-${provider}`)} />
 							)}
 
 							{!subpage && activeSection === 'models' && <ModelsSection vm={vm} />}
+							{!subpage && activeSection === 'subtitles' && <SubtitlesSection />}
+							{!subpage && activeSection === 'cloud-storage' && <CloudStorageSection />}
 
 							{!subpage && activeSection === 'ai' && <AiSection vm={vm} onOpenPrompt={openPrompt} />}
 
@@ -242,21 +271,18 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 
 							{!subpage && activeSection === 'dictation' && <DictationSection vm={vm} onOpenCleanup={() => openSubpage('ai-dictation')} />}
 
-							{activeSection === 'phone' &&
-								(vm.preference.modelMetadata?.capabilities.engine === 'qwen3-asr' ? (
-									<p className="text-sm text-muted-foreground">当前 Qwen 模型仅支持本机转写，暂不支持手机接力。</p>
-								) : (
-									<PhoneSection
-										pairingOpen={subpage === 'phone-pairing'}
-										onPairingChange={(open) => navigateInside(open ? 'phone-pairing' : null)}
-									/>
-								))}
+							{activeSection === 'phone' && (
+								<PhoneSection pairingOpen={subpage === 'phone-pairing'} onPairingChange={(open) => navigateInside(open ? 'phone-pairing' : null)} />
+							)}
 
-							{!subpage && activeSection === 'api' && <ApiSection vm={vm} />}
+							{!subpage && activeSection === 'network-proxy' && <NetworkProxySection />}
+							{!subpage && activeSection === 'favorites' && <FavoritesSection onManageBilibiliLogin={() => goTo('media-auth')} />}
+							{!subpage && activeSection === 'media-auth' && <MediaAuthSection />}
+							{!subpage && activeSection === 'content-sharing' && <ContentSharingSection />}
 
 							{!subpage && activeSection === 'privacy' && <PrivacySection vm={vm} />}
 
-							{!subpage && activeSection === 'advanced' && <AdvancedSection vm={vm} />}
+							{!subpage && activeSection === 'advanced' && <AdvancedSection vm={vm} onOpenApi={() => openSubpage('developer-api')} />}
 						</div>
 					</div>
 				</div>

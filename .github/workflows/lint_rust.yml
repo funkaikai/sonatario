@@ -60,6 +60,9 @@ jobs:
               with:
                   version: v1.6.0
 
+            - name: setup uv
+              uses: astral-sh/setup-uv@v5
+
             - name: Fetch the sidecars
               run: chore setup
 

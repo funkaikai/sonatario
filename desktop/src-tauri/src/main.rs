@@ -1,16 +1,20 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agents;
 mod analytics;
 mod cleaner;
+mod cloud_asr;
 mod cli;
 mod cmd;
 mod config;
 mod config_watcher;
+mod content_share;
 mod diagnostics;
 mod dictation_indicator;
 mod error;
 mod ffmpeg;
+mod favorites;
 mod handoff;
 mod keepawake;
 mod logging;
@@ -45,6 +49,8 @@ async fn main() -> Result<()> {
 
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
+        .manage(agents::AgentState::default())
+        .manage(content_share::ContentShareState::default())
         .manage(tray::TrayState::default())
         .manage(keepawake::KeepAwake::new())
         .manage(tokio::sync::Mutex::<Option<handoff::HandoffState>>::new(None))
@@ -58,6 +64,10 @@ async fn main() -> Result<()> {
         }))
         .setup(|app| {
             setup::setup(app)?;
+            if cmd::media_auth::restore_saved_login(app.handle()).is_err() {
+                tracing::warn!("无法恢复 B 站登录态，可在设置中重新登录或清除授权");
+            }
+            content_share::restore_saved_connection(app.handle().clone());
             analytics::track_event(app, analytics::events::APP_STARTED);
 
             Ok(())
@@ -101,8 +111,49 @@ async fn main() -> Result<()> {
 
     let app = builder
         .invoke_handler(tauri::generate_handler![
+            favorites::commands::favorites_status,
+            favorites::commands::favorites_start_login,
+            favorites::commands::favorites_finish_login,
+            favorites::commands::favorites_import_cookies,
+            favorites::commands::favorites_disconnect,
+            favorites::commands::favorites_folders,
+            favorites::commands::favorites_catalog,
+            favorites::commands::favorites_select_sources,
+            favorites::commands::favorites_sync,
+            favorites::commands::favorites_set_item_state,
+
+            content_share::share_connection_status,
+            content_share::share_connection_save,
+            content_share::share_csdn_auth,
+            content_share::share_save_csdn_draft,
+            content_share::share_platform_auth,
+            content_share::share_save_drafts,
+            cloud_asr::commands::cloud_asr_settings,
+            cloud_asr::commands::cloud_asr_save_provider,
+            cloud_asr::commands::cloud_asr_save_storage,
+            cloud_asr::commands::cloud_asr_transcribe,
+            cloud_asr::commands::cloud_asr_cancel,
+            cloud_asr::commands::cloud_asr_resume,
+            cloud_asr::commands::cloud_asr_acknowledge,
+            cloud_asr::commands::cloud_asr_recoverable_tasks,
+            cloud_asr::live::aliyun_realtime_start,
+            cloud_asr::live::aliyun_realtime_finish,
+            cloud_asr::live::aliyun_realtime_abort,
+            agents::detect_agents,
+            agents::execute_agent,
+            agents::cancel_agent,
+            agents::media_planning_skill::media_planning_skill_status,
+            agents::media_planning_skill::media_planning_skill_snapshot,
+            agents::media_planning_skill::media_planning_skill_import,
+            agents::media_planning_skill::media_planning_skill_reset,
+            agents::codex_auth::private_codex_api_settings,
+            agents::codex_auth::save_private_codex_api_settings,
+            agents::dsh_auth::get_dsh_api_settings,
+            agents::dsh_auth::save_dsh_api_settings,
+            agents::dsh_auth::clear_dsh_api_settings,
             cmd::download::download_file,
             cmd::handoff_cmd::handoff_status,
+            cmd::handoff_cmd::handoff_set_page_url,
             cmd::handoff_cmd::handoff_start,
             cmd::handoff_cmd::handoff_stop,
             cmd::handoff_cmd::handoff_regenerate_token,
@@ -117,12 +168,14 @@ async fn main() -> Result<()> {
             cmd::skill::get_agent_paths,
             tray::set_tray,
             cmd::transcribe::transcribe,
+            cmd::transcribe::cancel_local_transcription,
             cmd::files::glob_files,
             cmd::files::pick_media_paths,
             cmd::download::download_model,
             cmd::download::check_model_files,
             cmd::download::cleanup_partial_downloads,
             qwen::qwen_model_status,
+            qwen::qwen_save_local_model,
             qwen::list_qwen_models,
             qwen::download_qwen_model,
             cmd::server_cmd::load_model,
@@ -151,7 +204,22 @@ async fn main() -> Result<()> {
             cmd::ytdlp::download_audio,
             cmd::media_download::download_media,
             cmd::media_download::cancel_media_download,
+            cmd::media_collection::resolve_media_collection,
+            cmd::media_subtitles::read_media_subtitles,
+            cmd::illustrated_note::create_illustrated_note,
+            cmd::illustrated_note::save_illustrated_note,
+            cmd::illustrated_note::load_illustrated_note,
+            cmd::illustrated_note::read_illustrated_image,
+            cmd::media_proxy::media_proxy_settings,
+            cmd::media_proxy::media_proxy_save,
+            cmd::media_auth::bilibili_auth_status,
+            cmd::media_auth::import_bilibili_cookies,
+            cmd::media_auth::clear_bilibili_auth,
+            cmd::media_auth_qr::start_bilibili_qr_login,
+            cmd::media_auth_qr::poll_bilibili_qr_login,
+            cmd::media_auth_qr::cancel_bilibili_qr_login,
             cmd::ytdlp::get_temp_path,
+            cmd::ytdlp::media_downloader_ready,
             cmd::ytdlp::get_latest_ytdlp_version,
             cmd::app::is_crashed_recently,
             cmd::app::rename_crash_file,
@@ -190,6 +258,9 @@ async fn main() -> Result<()> {
             }
         }
         tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+            app.state::<agents::AgentState>().cancel_all();
+            cloud_asr::cancel_all();
+            cloud_asr::live::cancel_all();
             // Both events fire on a normal quit (and the tray's `app.exit(0)` bypasses the
             // webview entirely), so report the clean exit exactly once, from whichever
             // arrives first. Nothing here prevents the exit, so this is never a false signal.
