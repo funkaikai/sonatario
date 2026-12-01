@@ -1,0 +1,30 @@
+CONTRIBUTE.md
+  s_05b8cb784ef578::t_6d10f471ec559d 5,7,9-11,13,15,17,19,21,23
+i18n/docs/he-IL/models.md
+  s_05b8cb784ef578::t_6d10f471ec559d 13,18,25,32,42,45-49,57,60,73,76,91
+i18n/docs/en-US/models.md
+  s_05b8cb784ef578::t_6d10f471ec559d 43-46
+  s_05b8cb784ef578::t_e55794596e43c6 47
+README.md
+  s_05b8cb784ef578::t_6d10f471ec559d 50-51
+website/vite.config.ts
+  s_05b8cb784ef578::t_6d10f471ec559d 1,19-24
+.claude/skills/release/SKILL.md
+  s_05b8cb784ef578::t_6d10f471ec559d 89-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "c35f7b52d22b256ef6f2a40226ba3b1e5175bd7b",
+  "prompts": {},
+  "sessions": {
+    "s_05b8cb784ef578": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a1a1a8-eb4a-74d1-87ae-312378c040cb",
+        "model": "unknown"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
