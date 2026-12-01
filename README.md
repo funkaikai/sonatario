@@ -47,7 +47,8 @@ Sonatario 是本项目的新品牌。为兼容已有安装，应用标识符 `co
 
 **CLI 为可选增强功能。** 未配置时直接在本机提取、校验链接；配置后才执行 CLI 意图判断和链接解析。已配置 CLI 调用失败时保留输入，不静默绕过；可选择“不使用 CLI Agent”恢复基础路径。具体配置与重试方式见[首页使用说明](HOMEPAGE.md)。
 
-当前平台验收情况如下，不能将下载器有入口等同于已全面支持该平台：
+Ideas, bug reports and translation fixes are welcome — please [open an issue](https://github.com/thewh1teagle/vibe/issues).
+Pull requests are limited to a few collaborators. See [CONTRIBUTE.md](CONTRIBUTE.md).
 
 | 来源           | 当前验证范围                                           |
 | -------------- | ------------------------------------------------------ |
