@@ -1,0 +1,256 @@
+chorefile
+  s_bfca3814bb5690::t_d568a8eafdea08 48
+  s_bfca3814bb5690::t_39be3066fd9ba6 47
+  s_bfca3814bb5690::t_aa05eba5684abc 46,49
+desktop/src/pages/main/lib/transcript-chat.ts
+  s_bfca3814bb5690::t_4e7f21f1820782 20-21
+desktop/src/pages/settings/sections/favorites.tsx
+  s_bfca3814bb5690::t_bcaaf7ed7e5199 7,17,43,49-61
+desktop/src/pages/main/components/idle-hero.tsx
+  s_bfca3814bb5690::t_a5a919e3fd6383 18
+desktop/src/mock-tauri/handlers/media-misc.ts
+  s_bfca3814bb5690::t_aca2da18eacbd4 248
+desktop/src/pages/main/components/favorites-dialog.test.tsx
+  s_bfca3814bb5690::t_f919763d2dc37a 51-65
+desktop/src/lib/config.ts
+  s_bfca3814bb5690::t_7bed22dfc52a29 1-3
+desktop/src-tauri/src/cmd/ytdlp.rs
+  s_bfca3814bb5690::t_2470108f827575 6,9-11,27,46-49,55,63-90,178,183,194-195
+  s_bfca3814bb5690::t_39be3066fd9ba6 50,155-156
+  s_bfca3814bb5690::t_a5653e09a214a2 15-18,176
+  s_bfca3814bb5690::t_fc0a8559f34123 51,53-54,56-62,149-154,157-170
+  s_bfca3814bb5690::t_0e0f89e9905559 52
+  s_bfca3814bb5690::t_e08019bac3ba03 171
+desktop/src/lib/ai/ai.test.ts
+  s_bfca3814bb5690::t_0a3f965ab4cac6 78
+  s_bfca3814bb5690::t_ec69d556de6103 2,52,61,64-65,69-77,79,110,130,136,138
+desktop/src/pages/main/hooks/use-transcribe-queue.test.ts
+  s_bfca3814bb5690::t_267619c0a8345b 43
+desktop/src/pages/main/hooks/use-proofreading.ts
+  s_bfca3814bb5690::t_8a120bd307f241 2,77-82
+desktop/src/pages/settings/sections/agent-connections.test.tsx
+  s_bfca3814bb5690::t_3f47930b739245 31-59
+desktop/src/lib/app.test.ts
+  s_bfca3814bb5690::t_b24ef5a50daed7 51
+desktop/src-tauri/src/cmd/media_collection.rs
+  s_bfca3814bb5690::t_2f7aa0bfb2943a 4,7,18,528-529
+desktop/src/pages/main/hooks/use-transcript-chat.test.ts
+  s_bfca3814bb5690::t_d3d998686b5892 5,40-41,44-45,51-53,60,62,66-68,95,115-116,122-123,126-127,189,263
+desktop/src/pages/main/lib/transcript-chat.test.ts
+  s_bfca3814bb5690::t_d3d998686b5892 6,42
+.github/workflows/lint_rust.yml
+  s_bfca3814bb5690::t_1589244bcd50e9 63-65
+desktop/src/pages/settings/sections/favorites.test.tsx
+  s_bfca3814bb5690::t_1d890628fe0438 1-58,60-81
+  s_bfca3814bb5690::t_78287bb9af1817 59
+desktop/src-tauri/src/cmd/media_download_tests.rs
+  s_bfca3814bb5690::t_2dfd575b74e438 22-23,31-49
+  s_bfca3814bb5690::t_e92969399e9fb3 50-51
+desktop/src/pages/main/components/idle-hero.test.tsx
+  s_bfca3814bb5690::t_a5a919e3fd6383 306-307
+  s_bfca3814bb5690::t_267619c0a8345b 50
+desktop/src/pages/main/components/transcript-chat.test.tsx
+  s_bfca3814bb5690::t_d3d998686b5892 4,25,33,37-39,176,187-199,203
+desktop/src-tauri/src/cmd/media_input.rs
+  s_bfca3814bb5690::t_cc71fc264c0d05 25-26,41-49,210,418-447
+  s_bfca3814bb5690::t_98697db994f3a1 448
+desktop/src/pages/main/hooks/use-media-composer.ts
+  s_bfca3814bb5690::t_f919763d2dc37a 196
+  s_bfca3814bb5690::t_facf2be8932e38 5,194-195,197,203,251-255,330-335,359,373,384
+desktop/src/pages/main/hooks/use-media-composer-favorites.test.ts
+  s_bfca3814bb5690::t_f919763d2dc37a 100-108
+desktop/src/pages/settings/sections/general.test.tsx
+  s_bfca3814bb5690::t_b24ef5a50daed7 34
+docs/FEEDBACK.md
+  s_bfca3814bb5690::t_b24ef5a50daed7 3
+desktop/src/providers/preference-persistence.test.tsx
+  s_bfca3814bb5690::t_ec69d556de6103 102
+scripts/build_release_ffmpeg.py
+  s_bfca3814bb5690::t_4509d30bdf6b76 1-37,39-45,51-69,73-77,80-95,97-100
+  s_bfca3814bb5690::t_ccfcbd2f1a610b 38,46-50,70-72,78-79,96
+desktop/src/pages/main/hooks/use-media-composer-planning.test.ts
+  s_bfca3814bb5690::t_267619c0a8345b 36
+desktop/src-tauri/src/cmd/illustrated_video.rs
+  s_bfca3814bb5690::t_2f7aa0bfb2943a 3,5,11,194
+desktop/src/lib/ai/config.ts
+  s_bfca3814bb5690::t_15266293acc280 15-17,26-32,74,160,163,234
+desktop/src/lib/media-download.ts
+  s_bfca3814bb5690::t_1589244bcd50e9 12
+desktop/src-tauri/src/agents/types.rs
+  s_bfca3814bb5690::t_9622b6233cf8fb 8,14,20
+desktop/src-tauri/src/main.rs
+  s_bfca3814bb5690::t_2f7aa0bfb2943a 222
+  s_bfca3814bb5690::t_f943ddaa9ad345 151-153
+desktop/src/pages/settings/page.tsx
+  s_bfca3814bb5690::t_bcaaf7ed7e5199 279
+desktop/src-tauri/src/agents/adapters.rs
+  s_bfca3814bb5690::t_9622b6233cf8fb 10-13,94
+desktop/src/pages/main/hooks/use-media-composer.test.ts
+  s_bfca3814bb5690::t_f919763d2dc37a 671-691
+desktop/src/mock-tauri/handlers/agents.ts
+  s_bfca3814bb5690::t_15266293acc280 2,5-6,74-83,90,107-109
+  s_bfca3814bb5690::t_14fff9a020545a 110
+docs/releases/3.2.2-beta.1.md
+  s_bfca3814bb5690::t_7bed22dfc52a29 1-12
+desktop/src/pages/main/components/favorites-dialog.tsx
+  s_bfca3814bb5690::t_a5a919e3fd6383 7,28,34,39-40,75,80
+desktop/src-tauri/src/agents/detect.rs
+  s_bfca3814bb5690::t_9622b6233cf8fb 37-39,56-58,81
+desktop/src-tauri/src/agents/dsh_auth.rs
+  s_bfca3814bb5690::t_f943ddaa9ad345 1-83
+HOMEPAGE.md
+  s_bfca3814bb5690::t_9a4e40af7f38b8 83
+  s_bfca3814bb5690::t_5978454cd5d571 33,35,39,75
+docs/FEATURE_MAP.md
+  s_bfca3814bb5690::t_9a4e40af7f38b8 43
+desktop/src/lib/media-input.test.ts
+  s_bfca3814bb5690::t_7df573fc29f66c 48-53,58-60,79-80,82
+AGENTS.md
+  s_bfca3814bb5690::t_0e74bda0c24ecc 12-16
+desktop/src-tauri/tauri.macos.conf.json
+  s_bfca3814bb5690::t_80439daae4e554 12,15
+  s_bfca3814bb5690::t_d568a8eafdea08 13-14
+  s_bfca3814bb5690::t_0e74bda0c24ecc 6-7
+  s_bfca3814bb5690::t_aa05eba5684abc 4-5,8-10
+desktop/src/pages/main/hooks/use-proofreading.test.ts
+  s_bfca3814bb5690::t_a0614cac95b64f 4-5,49-78
+  s_bfca3814bb5690::t_267619c0a8345b 100,115
+  s_bfca3814bb5690::t_2e680afe33d5f1 79
+QWEN.md
+  s_bfca3814bb5690::t_7bed22dfc52a29 45-46
+  s_bfca3814bb5690::t_0e74bda0c24ecc 33,35-40,43-44,47
+scripts/dsh-runtime/launcher.sh
+  s_bfca3814bb5690::t_4817a207698a1b 1-3,5-7
+  s_bfca3814bb5690::t_b440089b4fe0a6 4
+desktop/src-tauri/tauri.beta.conf.json
+  s_bfca3814bb5690::t_7bed22dfc52a29 1-12
+desktop/src-tauri/src/cmd/media_download.rs
+  s_bfca3814bb5690::t_2f7aa0bfb2943a 4,21,593-594
+  s_bfca3814bb5690::t_9efdc533e3bc7c 347,355-366,395-398
+README.md
+  s_bfca3814bb5690::t_9a4e40af7f38b8 5,9,59
+  s_bfca3814bb5690::t_a0614cac95b64f 23,38
+desktop/src/mock-tauri/handlers/agents.test.ts
+  s_bfca3814bb5690::t_ec69d556de6103 46
+desktop/src/lib/ai/client.ts
+  s_bfca3814bb5690::t_15266293acc280 2,33,71
+desktop/src-tauri/src/cmd/media_subtitles.rs
+  s_bfca3814bb5690::t_2f7aa0bfb2943a 4,6,13,423
+desktop/src/pages/settings/sections/dsh-api.tsx
+  s_bfca3814bb5690::t_ec69d556de6103 11,44
+  s_bfca3814bb5690::t_b26eb5ef60ca6d 1-10,12-23,29-43,45-47,49-58,60-71,73-86
+  s_bfca3814bb5690::t_7aac3cd07ba237 48,59,72
+  s_bfca3814bb5690::t_4596d01d194c86 24-28
+desktop/src-tauri/src/agents/dsh.rs
+  s_bfca3814bb5690::t_b440089b4fe0a6 16-20,24
+  s_bfca3814bb5690::t_a044788dcc8095 1-9,11-15,21-23,25-32,34-56,61-66,68-85,123,128-138,140-141
+  s_bfca3814bb5690::t_461d78adba2426 57-60,86-122,124-127
+  s_bfca3814bb5690::t_1df210da25f2cf 10,33,67,139
+desktop/src-tauri/src/favorites/youtube.rs
+  s_bfca3814bb5690::t_2f7aa0bfb2943a 5-6,11,86
+desktop/src/pages/settings/sections/ai.tsx
+  s_bfca3814bb5690::t_5978454cd5d571 47
+desktop/src/lib/media-input.ts
+  s_bfca3814bb5690::t_d4a277f9292e49 22-23,27,102,105
+  s_bfca3814bb5690::t_facf2be8932e38 6-11
+desktop/src/pages/main/components/transcript-chat.tsx
+  s_bfca3814bb5690::t_4e7f21f1820782 6,9,35-36,39-40,83-84,114,139,172-173,175
+desktop/src/pages/settings/sections/media-auth.test.tsx
+  s_bfca3814bb5690::t_cb2d92e1eb5ebc 9-10,47,52,63-65,89,101,134,187
+scripts/prepare_macos_media.py
+  s_bfca3814bb5690::t_89acae692917a3 69
+  s_bfca3814bb5690::t_0e74bda0c24ecc 5
+  s_bfca3814bb5690::t_aa05eba5684abc 1-4,6-54,56-68,70-71
+  s_bfca3814bb5690::t_39be3066fd9ba6 55
+desktop/src-tauri/resources/media-NOTICE.md
+  s_bfca3814bb5690::t_27c4708f50eb19 1-2,8-14
+  s_bfca3814bb5690::t_7bed22dfc52a29 3-7
+  s_bfca3814bb5690::t_39be3066fd9ba6 15-16
+desktop/src-tauri/src/agents/codex_auth.rs
+  s_bfca3814bb5690::t_f943ddaa9ad345 62,73,197
+desktop/src-tauri/src/agents/protocol.rs
+  s_bfca3814bb5690::t_5f2efd6cc7be86 133-137,140-142
+  s_bfca3814bb5690::t_1df210da25f2cf 36,117-132,138-139,143-146
+  s_bfca3814bb5690::t_8b9aa746d3f6a2 147-148
+desktop/src/pages/home/hooks/use-audio-download.ts
+  s_bfca3814bb5690::t_aca2da18eacbd4 82
+desktop/src/pages/settings/sections/advanced.tsx
+  s_bfca3814bb5690::t_aca2da18eacbd4 12,37-41
+desktop/src/lib/transcription-harness.test.ts
+  s_bfca3814bb5690::t_267619c0a8345b 11
+docs/PRIVACY.md
+  s_bfca3814bb5690::t_5978454cd5d571 64,66,71
+  s_bfca3814bb5690::t_92bb417d3ed7d1 100
+desktop/src-tauri/src/agents/tests.rs
+  s_bfca3814bb5690::t_5f2efd6cc7be86 37-54,58-71
+  s_bfca3814bb5690::t_461d78adba2426 55-57
+  s_bfca3814bb5690::t_9622b6233cf8fb 324,353
+desktop/src/pages/settings/sections/ai.test.tsx
+  s_bfca3814bb5690::t_21b90446c9529b 103-108,110,116-120,122-123,127-128,131,137-139
+  s_bfca3814bb5690::t_435b44a97761d1 8,26,28,84,90-93,109,111-115,121,124-126,129-130,132-136,140-142,221-223,235-237
+desktop/src-tauri/src/agents/mod.rs
+  s_bfca3814bb5690::t_8a120bd307f241 83-84
+  s_bfca3814bb5690::t_f943ddaa9ad345 4,14,24,30-31,33-36,40,54,63,65-68
+  s_bfca3814bb5690::t_74cd334030b46e 32,64,86-87,92-97
+  s_bfca3814bb5690::t_02bb5c2a9297f3 98-99
+scripts/prepare_dsh.py
+  s_bfca3814bb5690::t_b440089b4fe0a6 139,154
+  s_bfca3814bb5690::t_4817a207698a1b 1-28,30-48,53-74,76-92,98-135,137-138,140-153,155-167
+  s_bfca3814bb5690::t_c5acf799b3f456 93-97
+  s_bfca3814bb5690::t_f6be2295ee1e38 49-52,75
+  s_bfca3814bb5690::t_938f7bacfce98f 29,136
+desktop/src/pages/main/hooks/use-transcript-chat.ts
+  s_bfca3814bb5690::t_4e7f21f1820782 3,8,15,39,104-106,112,145
+desktop/src/pages/settings/sections/media-auth.tsx
+  s_bfca3814bb5690::t_ca04ea7b794813 3,40,91,96,129-130,133
+desktop/src/pages/settings/sections/agent-connections.tsx
+  s_bfca3814bb5690::t_b26eb5ef60ca6d 5,11,19-22,38,71,96-97,121,150,153,159-160,166,193,198-199,252-253,273,277-279,334
+  s_bfca3814bb5690::t_7aac3cd07ba237 103,107-111,116,122,124-128,169-170,219-221,335-336,338-340
+  s_05b8cb784ef578::t_538888bc7da0ac 284-325,327
+  s_bfca3814bb5690::t_ec69d556de6103 120,129
+  s_bfca3814bb5690::t_4596d01d194c86 123
+  s_bfca3814bb5690::t_6dc31e3e934e89 130,132-136,202-203,225-245,261-263,268-269
+  s_bfca3814bb5690::t_3548bded944846 131
+desktop/src/lib/ytdlp.ts
+  s_bfca3814bb5690::t_aca2da18eacbd4 18-22,51-54
+desktop/src/pages/main/hooks/use-transcribe-queue-cloud.test.ts
+  s_bfca3814bb5690::t_267619c0a8345b 55
+.gitignore
+  s_bfca3814bb5690::t_aa05eba5684abc 41
+scripts/dsh-runtime/package.json
+  s_05b8cb784ef578::t_dc2dd79fb31ccf 1-8
+scripts/dsh-runtime/pnpm-lock.yaml
+  s_ac56d316f6b14d::t_f79fd1fb00c9ce 1-8530
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "272935a6ae2a4ef128717fad0bb4dc53fbdf2d2a",
+  "prompts": {},
+  "sessions": {
+    "s_05b8cb784ef578": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a1a1a8-eb4a-74d1-87ae-312378c040cb",
+        "model": "unknown"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    },
+    "s_ac56d316f6b14d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2180c-5819-7892-9b20-64b53fdd9f56",
+        "model": "unknown"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    },
+    "s_bfca3814bb5690": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1a1a8-eb4a-74d1-87ae-312378c040cb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
