@@ -77,7 +77,9 @@ jobs:
                   version: v1.6.0
 
             - name: Build
-              run: chore pwa /vibe/phone/
+              run: chore pwa "$PWA_BASE"
+              env:
+                  PWA_BASE: /${{ github.event.repository.name }}/phone/
 
             - name: Upload phone PWA
               uses: actions/upload-artifact@v4
@@ -88,7 +90,7 @@ jobs:
 
     build:
         needs: pwa
-        runs-on: macos-latest
+        runs-on: ubuntu-latest
         steps:
             - name: Checkout
               uses: actions/checkout@v4
@@ -119,7 +121,7 @@ jobs:
                 cp website/dist/index.html website/dist/404.html
               env:
                 GH_TOKEN: ${{ github.token }}
-                VITE_BASE_PATH: /vibe/
+                VITE_BASE_PATH: /${{ github.event.repository.name }}/
 
             - name: Download phone PWA
               uses: actions/download-artifact@v5
@@ -128,16 +130,19 @@ jobs:
                   path: website/dist/phone
 
             - name: Setup Pages
+              if: github.event.repository.has_pages
               uses: actions/configure-pages@v6
 
             - name: Upload Artifacts
+              if: github.event.repository.has_pages
               uses: actions/upload-pages-artifact@v5
               with:
                   path: website/dist
 
     deploy:
+        if: github.event.repository.has_pages
         needs: build
-        runs-on: macos-latest
+        runs-on: ubuntu-latest
 
         environment:
             name: github-pages

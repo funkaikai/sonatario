@@ -65,4 +65,4 @@ VITE_BASE_PATH=/vibe/ pnpm build
 
 ### GitHub Pages 兼容
 
-仓库保留的 GitHub Pages workflow 会显式设置 `VITE_BASE_PATH=/vibe/`，并额外生成 `404.html`。这与 Cloudflare 默认根路径构建独立，不会影响 `pnpm build` 的默认结果。
+GitHub Actions 在 Ubuntu 上构建官网和手机 PWA。官网使用仓库名作为路径前缀（Sonatario 为 `/sonatario/`），并生成 `404.html` 供深链接回退。需要发布到 GitHub Pages 时，在仓库的 Settings → Pages 中选择 GitHub Actions 作为发布来源。未启用 GitHub Pages 时，工作流仍验证构建，并跳过部署。Cloudflare 仍使用默认的根路径构建。
