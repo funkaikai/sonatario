@@ -79,7 +79,7 @@ export function useAudioDownload(transcribe: (paths: string[]) => Promise<void>)
 	 * `force` drops both guards for the one case where updating is the actual fix: a failed download.
 	 */
 	async function offerYtDlpUpdate(force = false) {
-		if (!preference.shouldCheckYtDlpVersion) return
+		if (ytDlp.isBundled() || !preference.shouldCheckYtDlpVersion) return
 		if (!force && Date.now() - preference.ytDlpLastUpdateCheck < UPDATE_CHECK_INTERVAL_MS) return
 
 		let latestVersion: string

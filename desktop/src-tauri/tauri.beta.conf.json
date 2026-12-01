@@ -1,0 +1,12 @@
+{
+	"bundle": {
+		"externalBin": ["binaries/vibe-server", "binaries/release-media/ffmpeg", "binaries/release-media/ffprobe", "binaries/qwen-asr"],
+		"resources": {
+			"binaries/release-media/FFmpeg-LGPL-2.1.txt": "licenses/FFmpeg-LGPL-2.1.txt",
+			"binaries/release-media/LAME-COPYING.txt": "licenses/LAME-COPYING.txt"
+		},
+		"macOS": {
+			"minimumSystemVersion": "13.3"
+		}
+	}
+}

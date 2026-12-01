@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '~/components/ui/button'
+import { notifyFavoritesChanged } from '~/lib/favorites'
 import { bilibiliAuthStatus, clearBilibiliAuth, importBilibiliCookies, type BilibiliAuthStatus } from '~/lib/media-auth'
 import { BilibiliQrDialog } from './bilibili-qr-dialog'
 import { SettingsGroup, SettingsNote, SettingsRow } from './shared'
@@ -36,6 +37,7 @@ export function MediaAuthSection() {
 		try {
 			const next = await (operation === 'status' ? bilibiliAuthStatus() : operation === 'import' ? importBilibiliCookies() : clearBilibiliAuth())
 			if (active.current && generation.current === request && next) setStatus(next)
+			if (next && operation !== 'status') notifyFavoritesChanged()
 		} catch {
 			// A native failure must not render raw file paths, Cookie data or process output.
 			if (active.current && generation.current === request) setError(errors[operation])
@@ -86,12 +88,12 @@ export function MediaAuthSection() {
 	const accountLabel = status?.state === 'ready' && status.accountName ? `已登录：${status.accountName}` : null
 
 	return (
-		<SettingsGroup title="B 站登录态" description="可选：使用你已登录的 B 站账号下载可访问的视频。">
+		<SettingsGroup title="B 站登录态" description="登录一次即可读取 B 站收藏夹，也可下载账号有权访问的视频。">
 			<div aria-busy={busy !== null}>
 				<SettingsRow
 					label={accountLabel ?? (status ? statusLabels[status.state] : busy === 'status' ? '正在读取登录态…' : '状态暂不可用')}
 					description={status?.state === 'ready'
-						? status.accountName ? '登录态已保存在本机，可用于下载账号有权访问的视频。' : '已导入不代表已通过 B 站验证，也可以扫码重新登录。'
+						? status.accountName ? '登录态已保存在本机。' : '已导入不代表已通过 B 站验证，也可以扫码重新登录。'
 						: '使用 B 站 App 扫码，在手机上确认即可登录。'}
 					clampDescription={false}>
 					<Button size="sm" disabled={disabled} onClick={() => openQr(true)}>
@@ -124,10 +126,11 @@ export function MediaAuthSection() {
 					{busy === 'import' ? '正在导入…' : status?.state === 'ready' ? '替换登录态' : '导入登录态'}
 				</Button>
 			</SettingsRow>
-			<SettingsNote>仅保留 B 站域名的 Cookie，登录态由本机下载器使用。登录后可返回失败任务重试；平台仍可能拒绝访问。</SettingsNote>
-			<SettingsNote>退出登录会清除本地授权，已运行的下载需取消任务才能停止使用其凭据副本。导入的原文件由你自行保管。</SettingsNote>
+			<SettingsNote>仅保留 B 站域名的 Cookie。登录后可返回失败任务重试。平台仍可能拒绝访问。</SettingsNote>
+			<SettingsNote>退出登录会清除本地授权，同时影响收藏同步与后续下载。已运行的下载需取消任务才能停止使用其凭据副本。导入的原文件由你自行保管。</SettingsNote>
 			<BilibiliQrDialog open={qrOpen} onOpenChange={openQr} onAuthenticated={(auth) => {
 				if (active.current) { setStatus(auth); setError('') }
+				notifyFavoritesChanged()
 			}} />
 		</SettingsGroup>
 	)

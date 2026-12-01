@@ -5,17 +5,19 @@ use serde::{Deserialize, Serialize};
 pub enum AgentId {
     Claude,
     Codex,
+    Dsh,
     Gemini,
     Opencode,
 }
 
 impl AgentId {
-    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Gemini, Self::Opencode];
+    pub const ALL: [Self; 5] = [Self::Dsh, Self::Claude, Self::Codex, Self::Gemini, Self::Opencode];
 
     pub fn binary(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Dsh => "dsh",
             Self::Gemini => "gemini",
             Self::Opencode => "opencode",
         }

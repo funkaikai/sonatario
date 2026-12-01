@@ -9,6 +9,7 @@ import { ReactComponent as FolderIcon } from '~/icons/folder.svg'
 import { ReactComponent as ResetIcon } from '~/icons/reset.svg'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select'
 import type { CpuVariant } from '~/providers/preference'
+import { isBundled } from '~/lib/ytdlp'
 import { ActionRow, SettingsGroup, SettingsRow, rowControlClass, type SettingsViewModel } from './shared'
 
 export function AdvancedSection({ vm, onOpenApi }: { vm: SettingsViewModel; onOpenApi: () => void }) {
@@ -33,9 +34,11 @@ export function AdvancedSection({ vm, onOpenApi }: { vm: SettingsViewModel; onOp
 				</SettingsGroup>
 			)}
 			<SettingsGroup>
-				<SettingsRow label={m.checkYtdlpUpdates()} description={m.ytdlpOptionsInfo()}>
-					<Switch checked={vm.preference.shouldCheckYtDlpVersion} onCheckedChange={vm.preference.setShouldCheckYtDlpVersion} />
-				</SettingsRow>
+				{!isBundled() && (
+					<SettingsRow label={m.checkYtdlpUpdates()} description={m.ytdlpOptionsInfo()}>
+						<Switch checked={vm.preference.shouldCheckYtDlpVersion} onCheckedChange={vm.preference.setShouldCheckYtDlpVersion} />
+					</SettingsRow>
+				)}
 				<SettingsRow label={m.unloadModelAfterInactivity()} description={`${m.unloadModelAfterInactivityInfo()} ${m.zeroMeansNever()}`}>
 					<NumberField
 						aria-label={m.unloadModelAfterInactivity()}

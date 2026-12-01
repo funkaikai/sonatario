@@ -1,6 +1,7 @@
 //! Local CLI adapters and settings for the app-owned Codex installation. No model HTTP client.
 mod adapters;
 pub mod codex_auth;
+pub mod dsh_auth;
 pub mod media_planning_skill;
 mod detect;
 mod protocol;
@@ -10,7 +11,7 @@ mod types;
 pub use runner::AgentState;
 use runner::Cancellation;
 use std::{collections::HashMap, time::Duration};
-use tauri::{ipc::Channel, State};
+use tauri::{ipc::Channel, AppHandle, State};
 use types::{AgentConfig, AgentError, AgentEvent, AgentId, AgentRequest, AgentStatus};
 
 #[tauri::command]
@@ -20,15 +21,23 @@ pub async fn detect_agents(configs: HashMap<AgentId, AgentConfig>) -> Vec<AgentS
 
 #[tauri::command]
 pub async fn execute_agent(
+    app: AppHandle,
     request: AgentRequest,
     on_event: Channel<AgentEvent>,
     state: State<'_, AgentState>,
 ) -> Result<String, AgentError> {
     request.validate()?;
+    let dsh_key = if request.agent == AgentId::Dsh {
+        Some(dsh_auth::api_key(&app)?.ok_or_else(|| {
+            AgentError::new("dsh_auth_required", "请在设置的 AI 助手页面保存 DeepSeek API Key。")
+        })?)
+    } else {
+        None
+    };
     let cancel = state.begin(&request.request_id)?;
     let result = tokio::time::timeout(
         Duration::from_millis(request.timeout_ms),
-        execute(&request, &cancel, &state, |text| {
+        execute(&request, &cancel, &state, dsh_key.as_deref(), |text| {
             on_event.send(AgentEvent::Text { text }).map_err(|_| AgentError::cancelled())
         }),
     )
@@ -42,6 +51,7 @@ async fn execute(
     request: &AgentRequest,
     cancel: &Cancellation,
     state: &AgentState,
+    dsh_key: Option<&str>,
     mut on_text: impl FnMut(String) -> Result<(), AgentError>,
 ) -> Result<String, AgentError> {
     let _permit = state.acquire(cancel).await?;
@@ -50,7 +60,12 @@ async fn execute(
         .prefix("vibe-agent-")
         .tempdir()
         .map_err(|_| AgentError::new("io_error", "无法创建 Agent 工作目录。"))?;
-    let command = adapters::prepare(request, &executable, directory.path(), cancel).await?;
+    let command = if request.agent == AgentId::Dsh {
+        let key = dsh_key.ok_or_else(|| AgentError::new("dsh_auth_required", "DSH 缺少 DeepSeek API Key。"))?;
+        adapters::prepare_dsh(&executable, directory.path(), &request.model, key)?
+    } else {
+        adapters::prepare(request, &executable, directory.path(), cancel).await?
+    };
     let mut protocol = protocol::Protocol::new(request.agent);
     let (status, stderr) = runner::run(
         command,
@@ -65,11 +80,21 @@ async fn execute(
             Ok(())
         },
     )
-    .await?;
+    .await
+    .map_err(|error| dsh_error(request.agent, error))?;
     if !status.success() {
-        return Err(protocol::classify_failure(&stderr));
+        let failure = protocol::classify_failure(&stderr);
+        return Err(dsh_error(request.agent, failure));
     }
     protocol.finish()
+}
+
+fn dsh_error(agent: AgentId, error: AgentError) -> AgentError {
+    if agent == AgentId::Dsh && error.code == "auth_required" {
+        AgentError::new("dsh_auth_required", "请在设置的 AI 助手页面检查 DeepSeek API Key。")
+    } else {
+        error
+    }
 }
 
 #[tauri::command]

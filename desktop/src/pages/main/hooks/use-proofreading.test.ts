@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_AI } from '~/lib/ai/config'
+import { AgentError } from '~/lib/ai/client'
+import { BUNDLED_DSH, DEFAULT_AI } from '~/lib/ai/config'
 import type { ReadingDraft } from '~/lib/ai/reading-draft'
 import type { Job, TranscribeQueue } from './transcribe-queue-types'
 import { useProofreading } from './use-proofreading'
@@ -45,6 +46,37 @@ describe('bundled proofreading lifecycle', () => {
 		expect(mocks.proofread).toHaveBeenCalledOnce()
 	})
 
+	it('uses configured DSH for new completions and reads the latest selection for manual regeneration', async () => {
+		const ai = structuredClone(DEFAULT_AI)
+		ai.connection.agents.dsh.executable = BUNDLED_DSH
+		ai.connection.agents.codex.executable = '/configured/codex'
+		mocks.preference.mockReturnValue({ ai })
+		const dshDraft: ReadingDraft = { ...draft, agent: 'dsh' }
+		mocks.proofread.mockResolvedValueOnce(dshDraft)
+		const value = queue([sample()])
+		const { result, rerender } = renderHook(() => useProofreading(value))
+		await waitFor(() => expect(value.setJobReadingDraft).toHaveBeenCalledWith('one', dshDraft))
+		expect(mocks.proofread.mock.calls[0][0]).toMatchObject({ agent: 'dsh', agents: { dsh: { executable: BUNDLED_DSH } } })
+
+		mocks.preference.mockReturnValue({ ai: { ...ai, connection: { ...ai.connection, agent: 'codex' } } })
+		rerender()
+		expect(mocks.proofread).toHaveBeenCalledOnce()
+		await act(async () => { expect(await result.current.generate(value.jobs[0])).toBe(true) })
+		expect(mocks.proofread.mock.calls[1][0]).toMatchObject({ agent: 'codex' })
+	})
+
+	it('shows a safe provider-specific diagnostic when DSH proofreading fails', async () => {
+		const ai = structuredClone(DEFAULT_AI)
+		ai.connection.agents.dsh.executable = BUNDLED_DSH
+		mocks.preference.mockReturnValue({ ai })
+		mocks.proofread.mockRejectedValueOnce(new AgentError('dsh_auth_required'))
+		const value = queue([sample()])
+		const { result } = renderHook(() => useProofreading(value))
+		await waitFor(() => expect(result.current.errors.one).toContain('DeepSeek API Key'))
+		expect(result.current.errors.one).toContain('原始转录已保留')
+		expect(value.setJobReadingDraft).not.toHaveBeenCalled()
+	})
+
 	it('keeps history manual and does not automatically regenerate an existing valid draft', async () => {
 		const value = queue([sample({ hydrated: true })])
 		const { result } = renderHook(() => useProofreading(value))
@@ -65,6 +97,7 @@ describe('bundled proofreading lifecycle', () => {
 		await act(async () => { expect(await result.current.generate(value.jobs[0])).toBe(false) })
 		expect(result.current.showReading).toBeNull()
 		const ai = structuredClone(DEFAULT_AI)
+		ai.connection.agent = 'codex'
 		ai.connection.agents.codex.executable = '/configured/codex'
 		mocks.preference.mockReturnValue({ ai })
 		rerender()
@@ -79,6 +112,7 @@ describe('bundled proofreading lifecycle', () => {
 		const { result, rerender } = renderHook(({ input }) => useProofreading(input), { initialProps: { input: value } })
 		expect(mocks.proofread).not.toHaveBeenCalled()
 		const ai = structuredClone(DEFAULT_AI)
+		ai.connection.agent = 'codex'
 		ai.connection.agents.codex.executable = '/configured/codex'
 		mocks.preference.mockReturnValue({ ai })
 		rerender({ input: value })

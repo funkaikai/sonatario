@@ -43,7 +43,7 @@ describe('browser CLI simulation', () => {
 	})
 	it('detects demo CLIs without any model request', async () => {
 		const statuses = await invoke<Array<{ id: string; available: boolean }>>('detect_agents', { configs: DEFAULT_AI.connection.agents })
-		expect(statuses).toHaveLength(4)
+		expect(statuses).toHaveLength(5)
 		expect(statuses.find(({ id }) => id === 'gemini')?.available).toBe(false)
 	})
 

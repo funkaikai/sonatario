@@ -245,6 +245,7 @@ export const mediaMiscHandlers: CommandHandlerMap = {
 		}
 	},
 
+	media_downloader_ready: () => true,
 	get_latest_ytdlp_version: () => '2026.08.19',
 
 	// --- Shell / system no-ops --------------------------------------------------

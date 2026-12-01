@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AgentError, createClient } from '~/lib/ai/client'
+import { hasConfiguredAgent, type AgentId } from '~/lib/ai/config'
 import { readingSource } from '~/lib/ai/reading-draft'
 import type { AiThreadEntry } from '~/lib/transcripts-store'
 import { usePreferenceProvider } from '~/providers/preference'
 import {
-	answerTranscript, CHAT_QUESTION_LIMIT, codexChatConnection, transcriptChatSource, TranscriptChatError, type ChatProgress,
+	answerTranscript, CHAT_QUESTION_LIMIT, transcriptChatSource, TranscriptChatError, type ChatProgress,
 } from '../lib/transcript-chat'
 import type { Job, TranscribeQueue } from './transcribe-queue-types'
 
 export interface TranscriptChatRun {
 	question: string
 	draft: string
+	agent?: AgentId
 	progress?: ChatProgress
 	error?: string
 	pending: boolean
@@ -34,7 +36,7 @@ interface PendingHistory {
 	thread: AiThreadEntry[]
 }
 
-/** Explicit, per-document Codex conversations, independent of the automatic summary switch. */
+/** Explicit, per-document conversations, independent of the automatic summary switch. */
 export function useTranscriptChat(queue: TranscribeQueue): TranscriptChat {
 	const preference = usePreferenceProvider()
 	const live = useRef({ queue, connection: preference.ai.connection })
@@ -99,14 +101,15 @@ export function useTranscriptChat(queue: TranscribeQueue): TranscriptChat {
 		if (current.status !== 'done') return reject('请等待转录完成后，再向当前文稿提问。')
 		const original = readingSource(current.segments, current.speakerNames)
 		if (!original.trim()) return reject('当前文稿还没有可供提问的转录文字。')
-		const connection = codexChatConnection(live.current.connection)
-		if (!connection) return reject('请先在设置 → AI 助手中配置并启用 Codex。')
+		const connection = structuredClone(live.current.connection)
+		const { agent } = connection
+		if (!agent || !hasConfiguredAgent(connection)) return reject('请先在设置 → AI 助手中选择并配置默认 Agent。')
 		const source = transcriptChatSource(structuredClone(current))
 		const pendingHistory = history.current.get(job.id)
 		const previousThread = pendingHistory && pendingHistory.base === current.thread ? pendingHistory.thread : current.thread ?? []
 		const run: ActiveRun = { controller: new AbortController(), source: original, draft: '' }
 		active.current.set(job.id, run)
-		setRuns((all) => ({ ...all, [job.id]: { question: trimmed, draft: '', pending: true } }))
+		setRuns((all) => ({ ...all, [job.id]: { question: trimmed, draft: '', agent, pending: true } }))
 		const isCurrent = () => {
 			const latest = live.current.queue.jobs.find((item) => item.id === job.id)
 			return mounted.current && active.current.get(job.id) === run && !run.controller.signal.aborted
@@ -139,7 +142,7 @@ export function useTranscriptChat(queue: TranscribeQueue): TranscriptChat {
 		} catch (error) {
 			if (isCurrent()) {
 				const message = error instanceof AgentError ? new AgentError(error.code).message
-					: error instanceof TranscriptChatError ? new TranscriptChatError(error.code).message : '回答未完成，请检查 Codex 配置或稍后重试。'
+					: error instanceof TranscriptChatError ? new TranscriptChatError(error.code).message : '回答未完成，请检查 AI 助手配置或稍后重试。'
 				setRuns((all) => ({ ...all, [job.id]: { ...all[job.id], pending: false, error: message } }))
 			}
 			return false

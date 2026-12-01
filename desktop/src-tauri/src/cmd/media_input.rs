@@ -22,6 +22,8 @@ const PLATFORM_DOMAINS: &[&str] = &[
 ];
 const SHORT_DOMAINS: &[&str] = &["b23.tv", "xhslink.com", "youtu.be", "v.douyin.com", "t.cn"];
 const MAX_REDIRECTS: usize = 6;
+const DOUYIN_URL_TRANSCRIPTION_ENABLED: bool = false;
+const DOUYIN_TRANSCRIPTION_DISABLED: &str = "当前版本暂不支持抖音链接转录。可以选择本地音视频文件进行转录。";
 
 pub(crate) struct MediaSource {
     pub url: Url,
@@ -34,6 +36,15 @@ fn domain_matches(host: &str, domain: &str) -> bool {
 
 pub(crate) fn platform_host(host: &str) -> bool {
     PLATFORM_DOMAINS.iter().any(|domain| domain_matches(host, domain))
+}
+
+pub(super) fn ensure_url_transcription_enabled(url: &Url) -> Result<()> {
+    if !DOUYIN_URL_TRANSCRIPTION_ENABLED
+        && url.host_str().is_some_and(|host| ["douyin.com", "iesdouyin.com"].iter().any(|domain| domain_matches(host, domain)))
+    {
+        bail!(DOUYIN_TRANSCRIPTION_DISABLED);
+    }
+    Ok(())
 }
 
 fn short_host(host: &str) -> bool {
@@ -196,6 +207,7 @@ pub(crate) async fn prepare_media_source(input: &str, proxy: Option<&str>) -> Re
     for redirect_count in 0..=MAX_REDIRECTS {
         // Normalize after every validated redirect, before resolving the next destination.
         url = canonical_platform_url(&url).unwrap_or(url);
+        ensure_url_transcription_enabled(&url)?;
         let addresses = super::media_dns::public_addresses(&url, proxy).await?;
         let host = url.host_str().context("链接缺少域名")?;
         // Established platform pages are handled by their registered yt-dlp extractor.
@@ -401,6 +413,37 @@ mod tests {
         assert!(platform_host("v.douyin.com"));
         assert!(!platform_host("evilyoutube.com"));
         assert!(!platform_host("youtube.com.example.org"));
+    }
+
+    #[tokio::test]
+    async fn disabled_douyin_transcription_rejects_share_and_video_urls_before_network_access() {
+        for input in [
+            "https://v.douyin.com/share/",
+            "https://www.douyin.com/video/7710047119486821233",
+            "https://www.iesdouyin.com/share/video/7710047119486821233/",
+        ] {
+            let error = prepare_media_source(input, Some("invalid proxy")).await.err().unwrap();
+            assert_eq!(error.to_string(), DOUYIN_TRANSCRIPTION_DISABLED, "{input}");
+        }
+        for input in ["https://evildouyin.com/video/123", "https://douyin.com.example.org/video/123"] {
+            assert!(ensure_url_transcription_enabled(&Url::parse(input).unwrap()).is_ok(), "{input}");
+        }
+    }
+
+    #[tokio::test]
+    async fn disabled_douyin_transcription_rejects_redirect_destinations() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            assert!(read_headers(&mut stream).await.starts_with(b"CONNECT 1.1.1.1:80 HTTP/1.1\r\n"));
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+            assert!(read_headers(&mut stream).await.starts_with(b"GET /shared HTTP/1.1\r\n"));
+            stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: https://v.douyin.com/share/\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+        });
+        let error = prepare_media_source("http://1.1.1.1/shared", Some(&proxy)).await.err().unwrap();
+        assert_eq!(error.to_string(), DOUYIN_TRANSCRIPTION_DISABLED);
+        server.await.unwrap();
     }
 
     #[test]

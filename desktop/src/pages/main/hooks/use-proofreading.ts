@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { hasConfiguredAgent, type AiConnection } from '~/lib/ai'
+import { AGENTS, AgentError, hasConfiguredAgent, type AiConnection } from '~/lib/ai'
 import { proofreadTranscript, readingSource, validReadingDraft } from '~/lib/ai/reading-draft'
 import { usePreferenceProvider } from '~/providers/preference'
 import type { Job, TranscribeQueue } from './transcribe-queue-types'
@@ -74,8 +74,12 @@ export function useProofreading(queue: TranscribeQueue): Proofreading {
 			live.current.queue.setJobReadingDraft(job.id, draft)
 			setShowReading(job.id)
 			return true
-		} catch {
-			if (isCurrent()) setErrors((all) => ({ ...all, [job.id]: '校对未完成，请检查 CLI 状态后重试；原始转录已保留。' }))
+		} catch (error) {
+			if (isCurrent()) {
+				const agent = AGENTS.find(({ id }) => id === connection.agent)?.name ?? 'CLI Agent'
+				const detail = error instanceof AgentError ? error.message : '请检查助手状态后重试。'
+				setErrors((all) => ({ ...all, [job.id]: `${agent} 校对未完成。${detail}原始转录已保留。` }))
+			}
 			return false
 		} finally {
 			if (runs.current.get(job.id) === run) {

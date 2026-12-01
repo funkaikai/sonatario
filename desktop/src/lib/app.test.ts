@@ -48,7 +48,7 @@ describe('openFeedback', () => {
 		expect(openUrl).toHaveBeenCalledExactlyOnceWith(feedbackURL)
 		const opened = new URL(vi.mocked(openUrl).mock.calls[0][0])
 		expect(opened.hostname).toBe('github.com')
-		expect(opened.pathname).toBe('/funkaikai/vibe/blob/fork/macos-baseline/docs/FEEDBACK.md')
+		expect(opened.pathname).toBe('/funkaikai/sonatario/blob/sonatario-v3.2.2-beta.1/docs/FEEDBACK.md')
 		expect(opened.search).toBe('')
 		expect(opened.hash).toBe('')
 		expect(toast.success).toHaveBeenCalledOnce()

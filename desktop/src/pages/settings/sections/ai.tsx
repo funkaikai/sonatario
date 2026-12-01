@@ -44,7 +44,7 @@ export function AiSection({ vm, onOpenPrompt }: {
 				<SettingsRow label="随软件内置" description="不需要安装外部 Skill。校对只发送转录文本；CLI 可能使用远端服务。稍后配置 Agent 不会自动整理之前的文稿，可手动生成阅读稿。" clampDescription={false} />
 			</SettingsGroup>
 
-				<SettingsGroup title="AI 文本任务" description="配置后，默认 CLI Agent 供意图判断、链接解析、摘要和听写整理共用。任务开关与提示词独立保存。">
+				<SettingsGroup title="AI 文本任务" description="意图判断、链接解析、校对、文稿对话、摘要和听写整理共用当前默认助手。任务开关与提示词独立保存。">
 				<SettingsRow label={m.aiSummaryTask()} description={presetLabel(tasks.summary.preset)}>
 					<Button variant="outline" size="sm" className="rounded-lg" onClick={() => onOpenPrompt('summary')}>
 						{m.aiEditPrompt()}

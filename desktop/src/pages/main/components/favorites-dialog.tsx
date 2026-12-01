@@ -4,6 +4,7 @@ import { Button } from '~/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { openSettingsSection } from '~/lib/app'
 import { FAVORITES_LABELS, FAVORITES_LIMIT, favoritesError, uniqueFavorites, type FavoriteItem, type FavoriteSelection, type FavoriteSource } from '~/lib/favorites'
+import { supportsMediaUrlTranscription } from '~/lib/media-input'
 import { canTranscribe } from '~/lib/transcription-source'
 import { useFavorites } from '~/providers/favorites'
 import { useSession } from '../session'
@@ -24,18 +25,19 @@ export default function FavoritesDialog() {
 	const rows = entries.filter(({ source, item }) => (sourceId === 'all' || source.id === sourceId)
 		&& (filter === 'all' || (filter === 'new' ? item.isNew && item.state === 'pending' : item.state === filter)))
 	const chosen = uniqueFavorites(entries.filter(({ source, item }) => selected.has(key(source, item)) && !favorites.isActive({ sourceId: source.id, itemId: item.id })))
+	const transcribable = chosen.filter(({ source }) => supportsMediaUrlTranscription(source.platform))
 	const busy = sending || favorites.syncing
 	function toggle(entry: FavoriteSelection, checked: boolean) {
 		setSelected((previous) => { const next = new Set(previous); if (checked) next.add(key(entry.source, entry.item)); else next.delete(key(entry.source, entry.item)); return next })
 	}
 	async function submit() {
-		if (session.inputBusy || !chosen.length || chosen.length > FAVORITES_LIMIT) return
+		if (session.inputBusy || !transcribable.length || transcribable.length > FAVORITES_LIMIT) return
 		setSending(true); favorites!.setError('')
 		try {
 			const marked: FavoriteSelection[] = []
 			try {
-				for (const entry of chosen) { await favorites!.setStates(entry.source.id, [entry.item.id], 'submitted'); marked.push(entry) }
-				if (!session.composer.submitFavorites(chosen)) throw new Error('请先选择可用模型，或等待输入准备完成。')
+				for (const entry of transcribable) { await favorites!.setStates(entry.source.id, [entry.item.id], 'submitted'); marked.push(entry) }
+				if (!session.composer.submitFavorites(transcribable)) throw new Error('请先选择可用模型，或等待输入准备完成。')
 			} catch (cause) {
 				await Promise.allSettled(marked.map(({ source, item }) => favorites!.setStates(source.id, [item.id], 'pending')))
 				throw cause
@@ -70,12 +72,12 @@ export default function FavoritesDialog() {
 						: rows.slice(0, visibleCount).map((entry) => <label key={key(entry.source, entry.item)} className="flex cursor-pointer items-start gap-3 border-b px-4 py-3 last:border-0 hover:bg-muted/30">
 							<input type="checkbox" className="mt-1" checked={selected.has(key(entry.source, entry.item))} disabled={busy || !entry.item.available || entry.item.state === 'done' || favorites.isActive({ sourceId: entry.source.id, itemId: entry.item.id }) || !selected.has(key(entry.source, entry.item)) && selected.size >= FAVORITES_LIMIT} onChange={(event) => toggle(entry, event.target.checked)} />
 							<div className="min-w-0 flex-1"><p className="text-sm leading-relaxed">{entry.item.title}</p><p className="mt-1 text-xs text-muted-foreground">{FAVORITES_LABELS[entry.source.platform]} · {entry.source.folder.title}{entry.item.author ? ` · ${entry.item.author}` : ''}{entry.item.duration ? ` · ${Math.floor(entry.item.duration / 60)}:${String(Math.floor(entry.item.duration % 60)).padStart(2, '0')}` : ''}</p></div>
-							<span className="mt-0.5 shrink-0 text-xs text-muted-foreground">{!entry.item.available ? '不可用' : favorites.isActive({ sourceId: entry.source.id, itemId: entry.item.id }) ? '处理中' : entry.item.isNew && entry.item.state === 'pending' ? '新增' : labels[entry.item.state]}</span>
+							<span className="mt-0.5 shrink-0 text-xs text-muted-foreground">{!entry.item.available ? '不可用' : favorites.isActive({ sourceId: entry.source.id, itemId: entry.item.id }) ? '处理中' : entry.item.state === 'pending' && !supportsMediaUrlTranscription(entry.source.platform) ? '暂不支持转录' : entry.item.isNew && entry.item.state === 'pending' ? '新增' : labels[entry.item.state]}</span>
 						</label>)}
 				{rows.length > visibleCount && <Button variant="ghost" className="w-full text-xs" onClick={() => setVisibleCount((value) => value + 100)}>继续显示 · 已显示 {visibleCount} / {rows.length} 条</Button>}
 			</div>
 			<p className="text-xs text-muted-foreground">“已提交”且不在处理中的项目可重新勾选；请先检查最近记录，避免重复转录。平台删除或不可访问的视频无法下载。</p>
-			<DialogFooter className="items-center gap-2"><span className="me-auto text-xs text-muted-foreground">已选 {chosen.length} / {FAVORITES_LIMIT} 条</span><Button size="sm" variant="ghost" disabled={busy || !chosen.length} onClick={() => void ignore()}>忽略所选</Button>{!canTranscribe(session.preference) ? <Button size="sm" onClick={() => { favorites.setOpen(false); openSettingsSection('transcription') }}>选择识别引擎</Button> : <Button size="sm" disabled={busy || session.inputBusy || !chosen.length} onClick={() => void submit()}>{sending ? '正在提交…' : `转录 ${chosen.length} 条`}</Button>}</DialogFooter>
+			<DialogFooter className="items-center gap-2"><span className="me-auto text-xs text-muted-foreground">已选 {chosen.length} / {FAVORITES_LIMIT} 条</span><Button size="sm" variant="ghost" disabled={busy || !chosen.length} onClick={() => void ignore()}>忽略所选</Button>{!canTranscribe(session.preference) ? <Button size="sm" onClick={() => { favorites.setOpen(false); openSettingsSection('transcription') }}>选择识别引擎</Button> : <Button size="sm" disabled={busy || session.inputBusy || !transcribable.length} onClick={() => void submit()}>{sending ? '正在提交…' : `转录 ${transcribable.length} 条`}</Button>}</DialogFooter>
 		</DialogContent>
 	</Dialog>
 }

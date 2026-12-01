@@ -45,9 +45,18 @@ describe('extractMediaUrls', () => {
 		expect(extractMediaUrls(`5.28 打开抖音看看【例子】 ${douyin}。复制此链接，打开抖音！\n(${youtube}) ${douyin}`)).toEqual([douyin, youtube])
 	})
 
+	it('recognizes an escaped HTTP separator in Douyin share text', () => {
+		const share = '8.23 复制打开抖音，看看【野生美貌研究所的作品】谷爱凌面对压力的方法 五分钟哭泣法# 谷爱凌 https\\://v.douyin.com/hnBNglDK9oU/ KwF:/ 03/17 :8pm J@v.SY'
+		expect(hasMediaLink(share)).toBe(true)
+		expect(extractMediaUrls(share)).toEqual(['https://v.douyin.com/hnBNglDK9oU/'])
+	})
+
 	it('keeps meaningful URL punctuation, fragments and percent-encoded values', () => {
 		expect(extractMediaUrls('https://media.example.com/test(a).mp4?token=ab%2Fcd&x=1#t=12')).toEqual([
 			'https://media.example.com/test(a).mp4?token=ab%2Fcd&x=1#t=12',
+		])
+		expect(extractMediaUrls('https\\://media.example.com/test(a).mp4?text=http\\://example.com')).toEqual([
+			'https://media.example.com/test(a).mp4?text=http\\://example.com',
 		])
 	})
 
@@ -67,7 +76,10 @@ describe('extractMediaUrls', () => {
 		'http://localhost/media',
 		'http://192.168.1.1/media',
 		'http://[::1]/media',
+		'https\\://user:password@example.com/file.mp4',
+		'http\\://127.1/media.mp3',
 	])('rejects unsafe input %s', (url) => {
+		expect(hasMediaLink(url)).toBe(true)
 		expect(() => extractMediaUrls(url)).toThrow()
 	})
 

@@ -3,13 +3,19 @@ use eyre::{bail, Context, ContextCompat, Result};
 use serde_json::Value;
 use std::{
     io::{BufRead, BufReader},
+    path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
 };
-use tauri::{AppHandle, Emitter, Listener, Manager};
+#[cfg(not(target_os = "macos"))]
+use tauri::Manager;
+use tauri::{AppHandle, Emitter, Listener};
 
 use crate::error::LogError;
 
-use super::files::get_ffmpeg_path;
+use super::{
+    files::get_ffmpeg_path,
+    media_input::{ensure_url_transcription_enabled, parse_media_url},
+};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -18,6 +24,7 @@ use std::process::Stdio;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+#[cfg(not(target_os = "macos"))]
 fn get_binary_name() -> &'static str {
     if cfg!(windows) {
         if cfg!(target_arch = "aarch64") {
@@ -36,6 +43,51 @@ fn get_binary_name() -> &'static str {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn find_media_downloader(_app: &AppHandle) -> Result<Option<PathBuf>> {
+    let executable = std::env::current_exe().context("无法定位 Sonatario 应用程序")?;
+    #[cfg(debug_assertions)]
+    let staged = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/yt-dlp_macos"));
+    #[cfg(not(debug_assertions))]
+    let staged = None;
+    find_bundled_media_downloader(&executable, staged).map(Some)
+}
+
+#[cfg(target_os = "macos")]
+fn find_bundled_media_downloader(executable: &std::path::Path, staged: Option<PathBuf>) -> Result<PathBuf> {
+    let bundled = executable.with_file_name("yt-dlp_macos");
+    std::iter::once(bundled)
+        .chain(staged)
+        .find(|path| path.is_file())
+        .context("Sonatario 安装包缺少内置媒体下载器，请重新安装完整安装包")
+}
+
+#[cfg(not(target_os = "macos"))]
+fn find_media_downloader(app: &AppHandle) -> Result<Option<PathBuf>> {
+    let executable = app
+        .path()
+        .app_local_data_dir()
+        .context("无法获取下载器目录")?
+        .join(get_binary_name());
+    Ok(executable.is_file().then_some(executable))
+}
+
+pub(crate) fn resolve_media_downloader(app: &AppHandle) -> Result<PathBuf> {
+    find_media_downloader(app)?.context("媒体下载器尚未安装，请先安装 yt-dlp 后重试")
+}
+
+#[tauri::command]
+pub fn media_downloader_ready(app: AppHandle) -> Result<bool> {
+    Ok(find_media_downloader(&app)?.is_some())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn get_latest_ytdlp_version() -> Result<String> {
+    bail!("macOS 使用安装包内置的媒体下载器，请通过更新 Sonatario 更新下载器")
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub async fn get_latest_ytdlp_version() -> Result<String> {
     let client = reqwest::Client::builder().user_agent("sonatario").build()?;
@@ -94,19 +146,41 @@ mod tests {
         assert_ne!(first, second);
         assert_eq!(PathBuf::from(first).extension().and_then(|ext| ext.to_str()), Some("m4a"));
     }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_prefers_the_packaged_downloader_and_fails_without_it_in_release() {
+        let directory = tempfile::tempdir().unwrap();
+        let executable = directory.path().join("Sonatario");
+        let staged = directory.path().join("binaries/yt-dlp_macos");
+        std::fs::create_dir(staged.parent().unwrap()).unwrap();
+        std::fs::write(&staged, []).unwrap();
+
+        assert!(find_bundled_media_downloader(&executable, None).is_err());
+        assert_eq!(
+            find_bundled_media_downloader(&executable, Some(staged.clone())).unwrap(),
+            staged
+        );
+
+        let bundled = directory.path().join("yt-dlp_macos");
+        std::fs::write(&bundled, []).unwrap();
+        assert_eq!(
+            find_bundled_media_downloader(&executable, Some(staged)).unwrap(),
+            bundled
+        );
+    }
 }
 
 #[tauri::command]
 pub async fn download_audio(app_handle: AppHandle, url: String, out_path: String) -> Result<()> {
+    ensure_url_transcription_enabled(&parse_media_url(&url)?)?;
     tracing::debug!("download audio {}", url);
-    let name = get_binary_name();
-    let path = app_handle.path().app_local_data_dir().context("Can't get data directory")?;
-    let path = path.join(name);
+    let path = resolve_media_downloader(&app_handle)?;
     tracing::debug!("path is {}", path.display());
     let ffmpeg_path = get_ffmpeg_path();
 
     // Set permission
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         use std::os::unix::fs::PermissionsExt;
         let meta = std::fs::metadata(path.clone())?;
@@ -117,6 +191,8 @@ pub async fn download_audio(app_handle: AppHandle, url: String, out_path: String
     }
 
     let mut cmd = std::process::Command::new(path);
+    #[cfg(target_os = "macos")]
+    cmd.args(["--ignore-config", "--no-plugin-dirs"]);
     let cmd = cmd
         .args([
             "--progress-template",

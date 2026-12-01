@@ -7,6 +7,10 @@ use serde_json::json;
 use std::path::Path;
 use tokio::process::Command;
 
+#[path = "dsh.rs"]
+mod dsh;
+pub(super) use dsh::{inspect_dsh, prepare_dsh, resolve_dsh};
+
 pub fn check_gemini_management() -> Result<(), AgentError> {
     // The CLI's override replaces system settings; never hide existing administrator settings.
     // Inspect presence only, without opening configuration or credential contents.
@@ -87,6 +91,7 @@ pub async fn prepare(
             ]);
         }
         AgentId::Codex => codex(&mut cmd, executable, directory, cancel).await?,
+        AgentId::Dsh => return Err(AgentError::new("dsh_auth_required", "请在 AI 助手设置中配置 DSH API Key。")),
         AgentId::Gemini => {
             check_gemini_management()?;
             let policy = directory.join("deny-tools.toml");

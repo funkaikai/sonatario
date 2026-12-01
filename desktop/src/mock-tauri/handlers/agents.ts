@@ -1,8 +1,9 @@
 // Browser-only simulation of native CLI commands. No process or remote AI call is made.
-import type { AgentId, AgentStatus } from '~/lib/ai'
+import { AGENTS, type AgentId, type AgentStatus } from '~/lib/ai'
 import type { CommandHandlerMap } from '../types'
 
-const IDS: AgentId[] = ['claude', 'codex', 'gemini', 'opencode']
+const IDS: AgentId[] = AGENTS.map(({ id }) => id)
+let dshConfigured = false
 const pending = new Map<string, () => void>()
 
 function channelSender(channel: unknown) {
@@ -70,13 +71,23 @@ function replyTo(prompt: string) {
 }
 
 export const agentHandlers: CommandHandlerMap = {
+	get_dsh_api_settings: () => ({ available: true, hasApiKey: dshConfigured }),
+	save_dsh_api_settings: (args) => {
+		if (typeof args.apiKey !== 'string' || !args.apiKey.trim()) throw new Error('Missing API key')
+		dshConfigured = true
+		return { available: true, hasApiKey: dshConfigured }
+	},
+	clear_dsh_api_settings: () => {
+		dshConfigured = false
+		return { available: true, hasApiKey: dshConfigured }
+	},
 	detect_agents: (args): AgentStatus[] => {
 		const configs = (args.configs ?? {}) as Partial<Record<AgentId, { executable?: string }>>
 		return IDS.map((id) => ({
 			id,
 			available: id !== 'gemini',
 			compatible: id !== 'gemini',
-			executable: id === 'gemini' ? null : configs[id]?.executable || `/mock/bin/${id}`,
+			executable: id === 'gemini' ? null : id === 'dsh' ? '/mock/bin/dsh' : configs[id]?.executable || `/mock/bin/${id}`,
 			version: id === 'gemini' ? null : '浏览器演示版本',
 			error: id === 'gemini' ? '未检测到（浏览器演示）' : null,
 		}))
@@ -92,6 +103,10 @@ export const agentHandlers: CommandHandlerMap = {
 		if (request.agent === 'gemini') {
 			channel.end()
 			throw { code: 'not_installed', message: 'Gemini CLI 未安装（浏览器演示）。' }
+		}
+		if (request.agent === 'dsh' && !dshConfigured) {
+			channel.end()
+			throw { code: 'dsh_auth_required', message: '请先配置 DeepSeek API Key。' }
 		}
 		if (pending.has(request.requestId)) {
 			channel.end()

@@ -28,6 +28,35 @@ async function checked() {
 	await waitFor(() => expect(screen.getByRole('status', { name: 'Codex状态' }).textContent).toBe('已检测到，尚未测试'))
 }
 
+it('opens Agent settings from either side without changing the default Agent', async () => {
+	detectAgents.mockResolvedValue(detected().map((item) => item.id === 'claude'
+		? { ...item, available: false, compatible: false, executable: null, version: null }
+		: item))
+	const onChange = vi.fn()
+	render(<AgentConnections connection={{ ...connection(), agent: 'codex' }} onChange={onChange} />)
+	await checked()
+
+	const codexHeader = screen.getByRole('button', { name: '展开 Codex 配置' })
+	const codexManage = screen.getByRole('button', { name: '配置 Codex' })
+	fireEvent.click(codexHeader)
+	const codexPanel = screen.getByLabelText('Codex配置')
+	for (const button of [codexHeader, codexManage]) {
+		expect(button.getAttribute('aria-expanded')).toBe('true')
+		expect(button.getAttribute('aria-controls')).toBe(codexPanel.id)
+	}
+	fireEvent.click(codexManage)
+	expect(codexHeader.getAttribute('aria-expanded')).toBe('false')
+	expect(screen.queryByLabelText('Codex配置')).toBeNull()
+
+	fireEvent.click(codexHeader)
+	fireEvent.click(screen.getByRole('button', { name: '展开 Claude Code 配置' }))
+	expect(codexManage.getAttribute('aria-expanded')).toBe('false')
+	expect(screen.queryByLabelText('Codex配置')).toBeNull()
+	expect(screen.getByLabelText('Claude Code配置')).toBeTruthy()
+	expect(screen.getByRole('button', { name: '将 Codex 设为默认' }).getAttribute('aria-pressed')).toBe('true')
+	expect(onChange).not.toHaveBeenCalled()
+})
+
 describe('CLI installation check lifecycle', () => {
 	it('checks once while equivalent config objects, callbacks, models and budgets rerender', async () => {
 		const { rerender } = render(<AgentConnections connection={connection()} onChange={vi.fn()} />)

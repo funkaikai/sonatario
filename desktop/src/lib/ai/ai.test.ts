@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AGENTS, DEFAULT_AI, hasConfiguredAgent, migrateLegacy, modernizePrompt, normalizeAiSettings, presetPrompt, type AiConnection } from './config'
+import { AGENTS, BUNDLED_DSH, DEFAULT_AI, hasConfiguredAgent, migrateLegacy, modernizePrompt, normalizeAiSettings, presetPrompt, type AiConnection } from './config'
 import {
 	AgentError,
 	chunkLines,
@@ -49,7 +49,7 @@ describe('CLI configuration migration', () => {
 		expect(hasConfiguredAgent(settings.connection)).toBe(false)
 		settings.connection.agents.claude.executable = '/configured/claude'
 		expect(hasConfiguredAgent(settings.connection)).toBe(false)
-		settings.connection.agents.codex.executable = '/configured/codex'
+		settings.connection.agents.dsh.executable = BUNDLED_DSH
 		expect(hasConfiguredAgent(settings.connection)).toBe(true)
 		settings.connection.agent = null
 		expect(hasConfiguredAgent(settings.connection)).toBe(false)
@@ -58,15 +58,25 @@ describe('CLI configuration migration', () => {
 		expect(hasConfiguredAgent(undefined)).toBe(false)
 	})
 
-	it('defaults to Codex without enabling AI tasks or overriding its executable and model', () => {
+	it('defaults to the bundled DSH without enabling AI tasks or populating credentials', () => {
 		expect(migrateLegacy(null)).toEqual(DEFAULT_AI)
 		expect(normalizeAiSettings(undefined)).toEqual(DEFAULT_AI)
-		expect(DEFAULT_AI.connection.agent).toBe('codex')
-		expect(DEFAULT_AI.connection.agents.codex).toEqual({ executable: '', model: '' })
+		expect(DEFAULT_AI.connection.agent).toBe('dsh')
+		expect(DEFAULT_AI.connection.agents.dsh).toEqual({ executable: '', model: '' })
 		expect(DEFAULT_AI.tasks.summary.enabled).toBe(false)
 		expect(DEFAULT_AI.tasks.summary.autoOnFinish).toBe(false)
 		expect(DEFAULT_AI.tasks.dictation.enabled).toBe(false)
-		expect(AGENTS.map(({ id }) => id)).toEqual(['claude', 'codex', 'gemini', 'opencode'])
+		expect(AGENTS.map(({ id }) => id)).toEqual(['dsh', 'claude', 'codex', 'gemini', 'opencode'])
+	})
+
+	it('ignores DSH executable and model overrides and avoids submitting text before API setup', async () => {
+		const settings = structuredClone(DEFAULT_AI)
+		settings.connection.agents.dsh = { executable: '/custom/dsh', model: 'custom' }
+		const normalized = normalizeAiSettings(settings)
+		expect(normalized.connection.agents.dsh).toEqual(DEFAULT_AI.connection.agents.dsh)
+		expect(hasConfiguredAgent(settings.connection)).toBe(false)
+		await expect(createClient(normalized.connection).ask('Hello')).rejects.toMatchObject({ code: 'dsh_auth_required' })
+		expect(invokeMock).not.toHaveBeenCalled()
 	})
 
 	it('keeps legacy task customizations and budget without copying HTTP credentials or models', () => {
@@ -97,7 +107,7 @@ describe('CLI configuration migration', () => {
 				dictation: { enabled: false, preset: 'custom', prompt: 'Fix {text}' },
 			},
 		})
-		expect(migrated.connection.agent).toBe('codex')
+		expect(migrated.connection.agent).toBe('dsh')
 		expect(migrated.connection.contextTokens).toBe(32768)
 		expect(migrated.tasks.summary.prompt).toBe('My summary {transcript}')
 		expect(migrated.tasks.summary.autoOnFinish).toBe(true)
@@ -117,15 +127,15 @@ describe('CLI configuration migration', () => {
 	})
 
 	it('preserves every valid saved agent and an explicitly cleared selection', () => {
-		for (const agent of ['claude', 'codex', 'gemini', 'opencode', null] as const) {
+		for (const agent of ['dsh', 'claude', 'codex', 'gemini', 'opencode', null] as const) {
 			const saved = { ...DEFAULT_AI, connection: { ...DEFAULT_AI.connection, agent } }
 			expect(normalizeAiSettings(saved).connection.agent).toBe(agent)
 		}
 	})
 
-	it('uses the default Codex choice for missing or invalid saved selections', () => {
+	it('uses the default DSH choice for missing or invalid saved selections', () => {
 		for (const agent of [undefined, 'unknown', 1, false]) {
-			expect(normalizeAiSettings({ version: 2, connection: { agent } }).connection.agent).toBe('codex')
+			expect(normalizeAiSettings({ version: 2, connection: { agent } }).connection.agent).toBe('dsh')
 		}
 	})
 

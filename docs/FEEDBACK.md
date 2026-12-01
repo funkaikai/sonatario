@@ -1,6 +1,6 @@
 # 帮助与反馈
 
-当前项目为 Sonatario，使用说明和代码位于[本项目仓库](https://github.com/funkaikai/vibe/tree/fork/macos-baseline)。当前尚未启用 GitHub 问题跟踪或讨论区，也未建立独立社区和在线工单渠道。
+当前项目为 Sonatario，使用说明和代码位于[本项目仓库](https://github.com/funkaikai/sonatario)。当前尚未启用 GitHub 问题跟踪或讨论区，也未建立独立社区和在线工单渠道。
 
 ## 先查看使用说明
 

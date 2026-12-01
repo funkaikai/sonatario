@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentError } from '~/lib/ai/client'
-import { DEFAULT_AI } from '~/lib/ai/config'
+import { BUNDLED_DSH, DEFAULT_AI } from '~/lib/ai/config'
 import { readingSource, READING_SKILL_VERSION } from '~/lib/ai/reading-draft'
 import { TranscriptChatError } from '../lib/transcript-chat'
 import type { Job, TranscribeQueue } from './transcribe-queue-types'
@@ -37,32 +37,35 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-describe('document Codex chat lifecycle', () => {
-	it('never sends on mount and uses Codex when summary is disabled and another default Agent is selected', async () => {
+describe('document chat lifecycle', () => {
+	it('never sends on mount and uses the selected DSH even with Codex configured and automatic summary disabled', async () => {
 		const value = queue()
 		const settings = mocks.preference()
+		settings.ai.connection.agent = 'dsh'
+		settings.ai.connection.agents.dsh.executable = BUNDLED_DSH
 		const { result } = renderHook(() => useTranscriptChat(value))
 		expect(result.current.runs).toEqual({})
 		expect(mocks.createClient).not.toHaveBeenCalled()
 		expect(mocks.answer).not.toHaveBeenCalled()
 		await act(async () => { expect(await result.current.send(value.jobs[0], ' 总结全文 ')).toBe(true) })
-		expect(mocks.createClient).toHaveBeenCalledExactlyOnceWith({ ...settings.ai.connection, agent: 'codex' })
-		expect(settings.ai.connection.agent).toBe('claude')
+		expect(mocks.createClient).toHaveBeenCalledExactlyOnceWith(settings.ai.connection)
+		expect(mocks.createClient.mock.calls[0][0]).not.toBe(settings.ai.connection)
+		expect(settings.ai.connection.agent).toBe('dsh')
 		expect(settings.ai.tasks.summary.enabled).toBe(false)
 		expect(mocks.answer.mock.calls[0][0]).toMatchObject({ client, source: '完整的文章内容。', question: '总结全文', history: [] })
 		expect(value.setJobThread).toHaveBeenCalledExactlyOnceWith('one', [{ question: '总结全文', answer: '最终完整回答。' }])
 		expect(result.current.runs.one).toBeUndefined()
 	})
 
-	it('allows explicit questions when automatic CLI processing is disabled but Codex remains configured', async () => {
+	it.each([null, 'dsh'] as const)('requires the selected Agent to be configured even with a saved Codex connection (%s)', async (agent) => {
 		const settings = preference()
-		settings.ai.connection.agent = null
+		settings.ai.connection.agent = agent
 		mocks.preference.mockReturnValue(settings)
 		const value = queue()
 		const { result } = renderHook(() => useTranscriptChat(value))
-		await act(async () => { expect(await result.current.send(value.jobs[0], '核心观点？')).toBe(true) })
-		expect(mocks.createClient.mock.calls[0][0].agent).toBe('codex')
-		expect(settings.ai.connection.agent).toBeNull()
+		await act(async () => { expect(await result.current.send(value.jobs[0], '核心观点？')).toBe(false) })
+		expect(mocks.createClient).not.toHaveBeenCalled()
+		expect(result.current.runs.one.error).toContain('选择并配置默认 Agent')
 	})
 
 	it.each(['unconfigured', 'running', 'empty', 'long'] as const)('keeps the question and provides guidance for %s without calling a CLI', async (reason) => {
@@ -89,7 +92,7 @@ describe('document Codex chat lifecycle', () => {
 			duplicate = result.current.send(value.jobs[0], '重复问题')
 		})
 		expect(await duplicate).toBe(false)
-		expect(result.current.runs.one).toEqual({ question: '问题', draft: '', pending: true })
+		expect(result.current.runs.one).toEqual({ question: '问题', draft: '', agent: 'claude', pending: true })
 		const request = mocks.answer.mock.calls[0][0]
 		act(() => { request.onText('部分'); request.onText('草稿'); request.onProgress({ done: 1, total: 3 }) })
 		expect(result.current.runs.one).toMatchObject({ draft: '部分草稿', progress: { done: 1, total: 3 }, pending: true })
@@ -109,15 +112,19 @@ describe('document Codex chat lifecycle', () => {
 		act(() => { pending = result.current.send(first, '问题') })
 		const request = mocks.answer.mock.calls[0][0]
 		const settings = preference()
-		settings.ai.connection.agents.codex.executable = '/another/codex'
+		settings.ai.connection.agent = 'dsh'
+		settings.ai.connection.agents.dsh.executable = BUNDLED_DSH
 		mocks.preference.mockReturnValue(settings)
 		rerender({ input: { ...value, selectedId: 'two', selectedJob: second } })
 		expect(request.signal.aborted).toBe(false)
 		expect(request.history).not.toBe(first.thread)
 		expect(request.history).toEqual(first.thread)
-		expect(mocks.createClient.mock.calls[0][0].agents.codex.executable).toBe('/private/codex')
+		expect(result.current.runs.one.agent).toBe('claude')
+		expect(mocks.createClient.mock.calls[0][0]).toMatchObject({ agent: 'claude', agents: { claude: { executable: '/configured/claude' } } })
 		await act(async () => { response.resolve('第一篇的回答'); expect(await pending).toBe(true) })
 		expect(value.setJobThread).toHaveBeenCalledExactlyOnceWith('one', [...first.thread!, { question: '问题', answer: '第一篇的回答' }])
+		await act(async () => { expect(await result.current.send(second, '新问题')).toBe(true) })
+		expect(mocks.createClient).toHaveBeenLastCalledWith(settings.ai.connection)
 	})
 
 	it('keeps concurrent document answers, progress and cancellation separate', async () => {
@@ -179,7 +186,7 @@ describe('document Codex chat lifecycle', () => {
 		act(() => { second = result.current.send(value.jobs[0], '新问题') })
 		act(() => { oldRequest.onText('迟到内容'); oldRequest.onProgress({ done: 9, total: 9 }) })
 		await act(async () => { old.resolve('迟到回答'); expect(await first).toBe(false) })
-		expect(result.current.runs.one).toEqual({ question: '新问题', draft: '', pending: true })
+		expect(result.current.runs.one).toEqual({ question: '新问题', draft: '', agent: 'claude', pending: true })
 		await act(async () => { retry.resolve('正确回答'); expect(await second).toBe(true) })
 		expect(value.setJobThread).toHaveBeenCalledExactlyOnceWith('one', [{ question: '新问题', answer: '正确回答' }])
 	})
@@ -253,7 +260,7 @@ describe('document Codex chat lifecycle', () => {
 		const value = queue()
 		const { result } = renderHook(() => useTranscriptChat(value))
 		await act(async () => { expect(await result.current.send(value.jobs[0], '失败的问题')).toBe(false) })
-		expect(result.current.runs.one).toMatchObject({ question: '失败的问题', pending: false, error: '回答未完成，请检查 Codex 配置或稍后重试。' })
+		expect(result.current.runs.one).toMatchObject({ question: '失败的问题', pending: false, error: '回答未完成，请检查 AI 助手配置或稍后重试。' })
 		expect(value.setJobThread).not.toHaveBeenCalled()
 		await act(async () => { expect(await result.current.send(value.jobs[0], '失败的问题')).toBe(true) })
 		expect(value.setJobThread).toHaveBeenCalledOnce()

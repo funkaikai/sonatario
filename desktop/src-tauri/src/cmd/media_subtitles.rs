@@ -1,16 +1,16 @@
 //! Only evidenced manual original-language captions can bypass speech recognition.
 use super::{
     media_auth::download_cookies,
-    media_download::{cancelled, downloader_name, RequestGuard},
+    media_download::{cancelled, RequestGuard},
     media_input::{parse_media_url, prepare_media_source},
-    media_proxy, CommandError,
+    media_proxy, ytdlp::resolve_media_downloader, CommandError,
 };
 use crate::transcript::Segment;
 use eyre::{ContextCompat, Result};
 use serde::Serialize;
 use serde_json::Value;
 use std::{path::Path, sync::atomic::Ordering, time::Duration};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use url::Url;
 
 #[path = "media_subtitles_io.rs"]
@@ -420,7 +420,7 @@ async fn read_inner(app: &AppHandle, input: &str, request: &RequestGuard) -> Res
     match source.url.host_str().unwrap_or_default() {
         "www.bilibili.com" | "bilibili.com" => bilibili(&network, &source.url).await,
         "www.youtube.com" | "youtube.com" | "m.youtube.com" | "www.youtube-nocookie.com" => {
-            let executable = app.path().app_local_data_dir()?.join(downloader_name());
+            let executable = resolve_media_downloader(app)?;
             youtube(&network, &source.url, &executable, request).await
         }
         _ => Ok(SubtitleResult::fallback(NO_MANUAL)),

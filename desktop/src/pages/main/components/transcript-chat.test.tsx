@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_AI } from '~/lib/ai/config'
+import { BUNDLED_DSH, DEFAULT_AI, type AgentId } from '~/lib/ai/config'
 import type { Job } from '../hooks/transcribe-queue-types'
 import type { TranscriptChatRun } from '../hooks/use-transcript-chat'
 import TranscriptChat from './transcript-chat'
@@ -22,6 +22,7 @@ function pointer(target: Element | Window, type: string, y: number) {
 let selected: Job
 let runs: Record<string, TranscriptChatRun>
 let configured: boolean
+let agent: AgentId
 
 beforeEach(() => {
 	vi.resetAllMocks()
@@ -29,11 +30,13 @@ beforeEach(() => {
 	selected = first
 	runs = {}
 	configured = true
+	agent = 'dsh'
 	mocks.send.mockResolvedValue(true)
 	mocks.session.mockImplementation(() => {
 		const ai = structuredClone(DEFAULT_AI)
-		ai.connection.agent = null
-		ai.connection.agents.codex.executable = configured ? '/private/codex' : ''
+		ai.connection.agent = agent
+		ai.connection.agents.codex.executable = '/private/codex'
+		ai.connection.agents.dsh.executable = configured ? BUNDLED_DSH : ''
 		return { queue: { selectedJob: selected, jobs: [selected, selected.id === first.id ? second : first] },
 			chat: { runs, send: mocks.send, cancel: mocks.cancel }, preference: { ai } }
 	})
@@ -170,7 +173,7 @@ describe('文稿底部对话', () => {
 	})
 
 	it('shows progress and streaming text, stops the selected request and permits collapsing', () => {
-		runs.one = { question: '全文的结论？', draft: '正在回答正文', pending: true, progress: { done: 1, total: 3 } }
+		runs.one = { question: '全文的结论？', draft: '正在回答正文', agent: 'dsh', pending: true, progress: { done: 1, total: 3 } }
 		render(<TranscriptChat />)
 		fireEvent.click(screen.getByRole('button', { name: '展开文稿对话' }))
 		expect(screen.getByText('正在回答正文')).toBeTruthy()
@@ -181,11 +184,23 @@ describe('文稿底部对话', () => {
 		expect(screen.queryByRole('log')).toBeNull()
 	})
 
-	it('guides Codex configuration and disables asking before transcription is done', () => {
+	it('names the selected Agent and keeps the running Agent label after changing settings', () => {
+		const { rerender } = render(<TranscriptChat />)
+		expect(screen.getByText('DeepSeek Harness (DSH)')).toBeTruthy()
+		runs.one = { question: '全文的结论？', draft: '', agent: 'dsh', pending: true }
+		agent = 'codex'
+		rerender(<TranscriptChat />)
+		expect(screen.getByRole('status').textContent).toContain('DeepSeek Harness (DSH) 正在回答')
+		delete runs.one
+		rerender(<TranscriptChat />)
+		expect(screen.getByText('Codex')).toBeTruthy()
+	})
+
+	it('guides AI Assistant configuration and disables asking before transcription is done', () => {
 		configured = false
 		const { rerender } = render(<TranscriptChat />)
 		expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(true)
-		fireEvent.click(screen.getByRole('button', { name: '配置 Codex' }))
+		fireEvent.click(screen.getByRole('button', { name: '配置 AI 助手' }))
 		expect(mocks.openSettings).toHaveBeenCalledExactlyOnceWith('ai')
 		configured = true
 		selected = { ...first, status: 'running' }

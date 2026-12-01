@@ -15,7 +15,7 @@ import { useSession } from '../session'
 import RealtimeTranscript from './realtime-transcript'
 import { Switch } from '~/components/ui/switch'
 import { BrandGlyph } from '~/components/brand-glyph'
-import { siBilibili, siSinaweibo, siTiktok, siXiaohongshu, siYoutube } from 'simple-icons'
+import { siBilibili, siSinaweibo, siXiaohongshu, siYoutube } from 'simple-icons'
 import MediaModelPicker from './media-model-picker'
 import { isMediaCollectionUrl } from '~/lib/media-collection'
 
@@ -445,7 +445,6 @@ export default function IdleHero() {
 						{[
 							{ name: 'B 站', mark: siBilibili, color: 'text-[#FB7299]' },
 							{ name: 'YouTube', mark: siYoutube, color: 'text-[#FF0033]' },
-							{ name: '抖音', mark: siTiktok, color: 'text-foreground' },
 							{ name: '小红书', mark: siXiaohongshu, color: 'text-[#FF2442]' },
 							{ name: '微博', mark: siSinaweibo, color: 'text-[#E6162D]' },
 						].map(({ name, mark, color }) => <span key={name} className="inline-flex items-center gap-1.5"><BrandGlyph path={mark.path} title={name} className={color} />{name}</span>)}

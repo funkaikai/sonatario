@@ -9,6 +9,11 @@
 
 Plan validation scripts: `plans/<name>/<name>_001.py` (+ `.md`), standalone `uv` scripts.
 
+## Release packaging
+
+- Keep all model weights out of Sonatario installers and application bundles, including Whisper, Qwen, VAD, and diarization models. Download or select these files separately at runtime.
+- Use an explicit allowlist for bundle resources and verify the final package contains no model weights. Native engines and the pinned yt-dlp executable may ship in the app.
+
 ## Skills
 
 Custom skills live in `.claude/skills/<name>/SKILL.md`.

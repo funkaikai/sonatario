@@ -2,11 +2,11 @@
 
 面向 macOS 的本地音视频转文字应用。以中文转写为主要使用场景，支持导入本地文件、粘贴视频分享链接、管理语音模型，以及编辑和导出转写结果。
 
-[项目仓库](https://github.com/funkaikai/vibe/tree/fork/macos-baseline) · [开始使用](#开始使用) · [完整功能](docs/FEATURE_MAP.md) · [隐私与数据说明](docs/PRIVACY.md) · [帮助与反馈](docs/FEEDBACK.md)
+[项目仓库](https://github.com/funkaikai/sonatario) · [开始使用](#开始使用) · [完整功能](docs/FEATURE_MAP.md) · [隐私与数据说明](docs/PRIVACY.md) · [帮助与反馈](docs/FEEDBACK.md)
 
 ## 当前版本
 
-当前提供 **macOS Apple Silicon 本地开发构建**，最低系统版本为 macOS 13.3。应用名为 `Sonatario`，当前版本尚未完成 Developer ID 签名和公证，也未建立公开安装包及自动更新渠道。其他平台暂不作为本产品的交付目标。
+首个 Beta 面向 **Apple 芯片 Mac**，最低系统版本为 macOS 13.3。测试包采用临时签名，尚未经过 Apple 公证。语音模型权重需在应用中下载或从本机选择。
 
 Sonatario 是本项目的新品牌。为兼容已有安装，应用标识符 `com.funkaikai.vibe-qwen`、配置与模型位置、项目文件格式和 `vibe-qwen://` 旧深链接继续保留，同时支持 `sonatario://`。升级不会自动移动或重命名旧项目；已有自定义保存目录继续使用。
 
@@ -20,7 +20,7 @@ Sonatario 是本项目的新品牌。为兼容已有安装，应用标识符 `co
 - **任务与历史**：顺序处理多个输入，查看进度和实时文本，取消任务或重试准备失败项，并保存项目记录。
 - **阅读与编辑**：配置默认 CLI Agent 后，转写完成自动按内置规则校对、断句和分段；未配置时直接展示原始转录。原文仍可搜索、修改并结合播放器核对。
 - **多格式导出**：支持 TXT、Markdown、SRT、VTT、HTML、JSON、CSV、DOCX 和 PDF，以及批量和自动导出。
-- **CLI Agent 文本处理**：接入本机 Claude Code、Codex、Gemini CLI、OpenCode，提供链接解析、转录校对、摘要、转写问答和听写整理；复用 CLI 自己的登录与模型配置。
+- **CLI Agent 文本处理**：macOS 安装包内置 DeepSeek Harness CLI，也可配置 Claude Code、Codex、Gemini CLI 或 OpenCode。链接解析、转录校对、文稿对话、摘要和听写整理共用当前选中的 AI 助手。
 
 全部功能、源码入口及能力限制见[功能全景与思维导图](docs/FEATURE_MAP.md)。
 
@@ -35,7 +35,7 @@ Sonatario 是本项目的新品牌。为兼容已有安装，应用标识符 `co
 
 使用云转录时，先在“设置 > 云端识别引擎”选择服务并填写该服务凭据；百炼、豆包及腾讯较大文件还需配置私有 OSS/TOS。首页右下可切换文件服务，无需下载本地语音模型。首页“录音转录”另支持百炼实时识别，可选择麦克风、系统声音或同时采集，复用百炼 API Key，无需 OSS。配置字段和恢复方法见[云转录使用说明](docs/CLOUD_TRANSCRIPTION.md)。
 
-阅读稿需要已配置的默认 CLI Agent，可能使用其远端模型服务；未配置时跳过整理并直接展示原文，校对失败也保留原文。“设置 > AI 助手”可选择“不使用 CLI Agent”；默认显示 Codex 和安装检测不会自动启用校对。稍后配置后，旧文稿仍需手动整理。校对规则随应用打包，每次调用显式传入，不依赖外部 Skill 系统；历史项目可手动生成。
+阅读稿需要已配置的默认 CLI Agent。新安装默认选中 DSH。在「设置 > AI 助手 > DeepSeek Harness (DSH)」填写 API Key，点击「保存并启用 DSH」即可将其设为默认。可点击「测试 DSH」验证连接。未配置时直接展示原文，校对失败也保留原文。稍后配置后，旧文稿仍需手动整理。校对规则随应用打包，每次调用显式传入。
 
 首页聚焦音视频转文字。未配置 CLI 时直接提取有效链接或转录所选文件，无来源时仅显示产品引导。已配置时文本由所选 CLI Agent Harness 判断转录意图；缺少来源时提示补充，无关问题显示“当前 Sonatario 功能只支持音视频转录”。只接收固定分类，不展示通用问答内容。无需额外配置百炼决策 API；纯本地文件与录音直接转录。
 
@@ -56,7 +56,7 @@ Sonatario 是本项目的新品牌。为兼容已有安装，应用标识符 `co
 | 微博           | 公开样例只验证到媒体信息提取                           |
 | B站            | 已加入分类重试和可选 Cookie 导入；样例登录下载仍待验证 |
 | 小红书         | 当前样例未取得可用视频格式                             |
-| 抖音           | 当前样例要求 Cookie，第一版未接入 Cookie 或账号登录    |
+| 抖音           | 首个 Beta 暂停链接转录，仍可读取收藏清单。可导入已保存的本地音视频 |
 
 具体样例与结果见[平台验收记录](plans/homepage-media-input/platform-validation.md)。上述为下载器的已有验收范围；CLI 集成的测试范围另见[CLI Agent 验证说明](plans/cli-agent-integration/cli-agent-integration_001.md)，平台下载受内容状态、网络环境和平台限制影响。
 

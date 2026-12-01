@@ -5,7 +5,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AGENTS, DEFAULT_AI, hasConfiguredAgent, type AiSettings } from '~/lib/ai/config'
+import { AGENTS, BUNDLED_DSH, DEFAULT_AI, hasConfiguredAgent, type AiSettings } from '~/lib/ai/config'
 import type { AgentStatus } from '~/lib/ai/client'
 import { AiSection } from './ai'
 import type { SettingsViewModel } from './shared'
@@ -23,8 +23,9 @@ vi.mock('~/lib/private-codex', () => ({
 	savePrivateCodexApiSettings: vi.fn(),
 }))
 
-const { detectAgents, testConnection } = vi.hoisted(() => ({ detectAgents: vi.fn(), testConnection: vi.fn() }))
+const { detectAgents, testConnection, invoke } = vi.hoisted(() => ({ detectAgents: vi.fn(), testConnection: vi.fn(), invoke: vi.fn() }))
 vi.mock('~/lib/ai', async (importOriginal) => ({ ...(await importOriginal<typeof import('~/lib/ai')>()), detectAgents, testConnection }))
+vi.mock('@tauri-apps/api/core', async (importOriginal) => ({ ...(await importOriginal<typeof import('@tauri-apps/api/core')>()), invoke }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
 
@@ -80,14 +81,16 @@ async function checked() {
 }
 
 describe('CLI Agent settings', () => {
-	it('shows Codex as the default without treating detection as a successful model request', async () => {
+	it('shows DSH as the default without treating installation as API setup', async () => {
 		const { onChange, container } = openSettings()
 		await checked()
 		expect(status('Gemini CLI')).toBe('未检测到')
 		expect(onChange).not.toHaveBeenCalled()
 		expect(testConnection).not.toHaveBeenCalled()
-		expect(screen.getByRole('button', { name: '将 Codex 设为默认' }).getAttribute('aria-pressed')).toBe('true')
-		expect(screen.getByRole('button', { name: '将 Codex 设为默认' }).hasAttribute('disabled')).toBe(false)
+		const current = screen.getByRole('button', { name: '将 DeepSeek Harness (DSH) 设为默认' })
+		expect(current.getAttribute('aria-pressed')).toBe('true')
+		expect(current.hasAttribute('disabled')).toBe(true)
+		expect(status('DeepSeek Harness (DSH)')).toBe('已内置，待配置 API Key')
 		expect(hasConfiguredAgent(DEFAULT_AI.connection)).toBe(false)
 		expect(screen.queryByText('尚未选择默认 Agent。')).toBeNull()
 		expect(screen.getByRole('button', { name: '将 Gemini CLI 设为默认' }).hasAttribute('disabled')).toBe(true)
@@ -95,6 +98,46 @@ describe('CLI Agent settings', () => {
 		expect(screen.queryByText('Base URL')).toBeNull()
 		expect(screen.getByText(/CLI Agent 为可选配置，链接、分享文案、本地文件和录音均可直接转录/)).toBeTruthy()
 		expect(screen.queryByText(/链接解析仍需 CLI Agent/)).toBeNull()
+	})
+
+	it('enables DSH on explicit API save and tests the saved credentials only when requested', async () => {
+		invoke.mockImplementation(async (command: string) => ({ available: true, hasApiKey: command !== 'clear_dsh_api_settings' }))
+		const initial = structuredClone(DEFAULT_AI)
+		initial.connection.agent = 'codex'
+		initial.connection.agents.codex.executable = '/configured/codex'
+		const { onChange } = openSettings(initial)
+		await checked()
+		expect(screen.getByRole('button', { name: '将 DeepSeek Harness (DSH) 设为默认' }).hasAttribute('disabled')).toBe(true)
+		fireEvent.click(screen.getByRole('button', { name: '配置 DeepSeek Harness (DSH)' }))
+		const keyInput = await screen.findByLabelText('DeepSeek API Key') as HTMLInputElement
+		await waitFor(() => expect(keyInput.disabled).toBe(false))
+		expect(screen.queryByLabelText('CLI 可执行文件')).toBeNull()
+		expect(screen.queryByLabelText('模型（可选）')).toBeNull()
+		const test = screen.getByRole('button', { name: '测试 DSH 连接' }) as HTMLButtonElement
+		expect(test.disabled).toBe(false)
+		expect(onChange.mock.lastCall?.[0].connection.agent).toBe('codex')
+		expect(status('DeepSeek Harness (DSH)')).toBe('API Key 已保存，尚未测试连接')
+		expect(testConnection).not.toHaveBeenCalled()
+		fireEvent.change(keyInput, { target: { value: 'test-api-key' } })
+		fireEvent.click(screen.getByRole('button', { name: '保存并启用 DSH' }))
+		await screen.findByText('API Key 已保存，已将 DSH 设为默认 Agent。')
+		expect(invoke).toHaveBeenCalledWith('save_dsh_api_settings', { apiKey: 'test-api-key' })
+		expect(keyInput.value).toBe('')
+		const saved = onChange.mock.lastCall?.[0].connection
+		expect(saved).toMatchObject({ agent: 'dsh', agents: { codex: initial.connection.agents.codex, dsh: { executable: BUNDLED_DSH, model: '' } } })
+		expect(hasConfiguredAgent(saved)).toBe(true)
+		expect(JSON.stringify(saved)).not.toContain('test-api-key')
+		expect(detectAgents).toHaveBeenCalledOnce()
+		expect(testConnection).not.toHaveBeenCalled()
+		fireEvent.click(test)
+		await waitFor(() => expect(status('DeepSeek Harness (DSH)')).toBe('测试通过 · 16 ms'))
+		expect(testConnection).toHaveBeenCalledWith(saved, expect.any(AbortSignal))
+		fireEvent.click(screen.getByRole('button', { name: '清除 DeepSeek API Key' }))
+		await waitFor(() => expect(test.disabled).toBe(true))
+		const cleared = onChange.mock.lastCall?.[0].connection
+		expect(cleared.agent).toBe('dsh')
+		expect(hasConfiguredAgent(cleared)).toBe(false)
+		expect(status('DeepSeek Harness (DSH)')).toBe('已内置，待配置 API Key')
 	})
 
 	it('enables the preferred CLI only after explicitly binding its detected path', async () => {
@@ -175,7 +218,9 @@ describe('CLI Agent settings', () => {
 	})
 
 	it('binds the selected CLI after a successful test and keeps the successful result visible', async () => {
-		const { onChange } = openSettings()
+		const initial = structuredClone(DEFAULT_AI)
+		initial.connection.agent = 'codex'
+		const { onChange } = openSettings(initial)
 		await checked()
 		fireEvent.click(screen.getByRole('button', { name: '配置 Codex' }))
 		fireEvent.click(screen.getByRole('button', { name: '测试 Codex' }))
@@ -187,7 +232,9 @@ describe('CLI Agent settings', () => {
 
 	it('does not bind a selected CLI when its explicit test fails', async () => {
 		testConnection.mockResolvedValue({ ok: false, error: '测试失败' })
-		const { onChange } = openSettings()
+		const initial = structuredClone(DEFAULT_AI)
+		initial.connection.agent = 'codex'
+		const { onChange } = openSettings(initial)
 		await checked()
 		fireEvent.click(screen.getByRole('button', { name: '配置 Codex' }))
 		fireEvent.click(screen.getByRole('button', { name: '测试 Codex' }))

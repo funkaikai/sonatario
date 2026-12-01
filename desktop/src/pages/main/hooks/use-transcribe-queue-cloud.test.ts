@@ -52,6 +52,7 @@ beforeEach(() => {
 	mocks.invoke.mockResolvedValue(undefined)
 	mocks.write.mockResolvedValue(true); mocks.save.mockResolvedValue(null)
 	const ai = structuredClone(DEFAULT_AI)
+	ai.connection.agent = 'codex'
 	ai.connection.agents.codex.executable = '/configured/codex'
 	mocks.preference.mockReturnValue({
 		transcriptionService: 'iflytek', modelPath: null, modelOptions: { lang: 'zh' }, modelMetadata: null,

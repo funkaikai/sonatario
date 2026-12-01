@@ -1,5 +1,4 @@
 import type { AiClient } from '~/lib/ai/client'
-import type { AiConnection } from '~/lib/ai/config'
 import { appLanguageName } from '~/lib/ai/language'
 import { readingSource, validReadingDraft } from '~/lib/ai/reading-draft'
 import { inputBudgetBytes, utf8Bytes } from '~/lib/ai/text'
@@ -18,8 +17,8 @@ const ERRORS = {
 	empty: '当前文稿没有可供提问的正文。',
 	budget: '问题或上下文预算不足，请缩短问题或在 AI 设置中增加文本分块预算。',
 	too_long: '文稿过长，请拆分文稿或增加文本分块预算后重试。',
-	no_result: 'Codex 未返回有效的文稿内容，请重试。',
-	output_limit: 'Codex 返回内容过长，请缩小问题范围后重试。',
+	no_result: 'AI 助手未返回有效的文稿内容，请重试。',
+	output_limit: 'AI 助手返回内容过长，请缩小问题范围后重试。',
 	not_reduced: '长文阅读笔记没有缩短，请缩小问题范围或增加文本分块预算后重试。',
 	rounds: '长文多轮整理后仍超出预算，请缩小问题范围或增加文本分块预算后重试。',
 	cancelled: '已停止文稿回答。',
@@ -54,12 +53,6 @@ export function transcriptChatSource(job: Pick<Job, 'segments' | 'speakerNames' 
 	return validReadingDraft(job.readingDraft, job.segments, job.speakerNames)
 		? job.readingDraft!.text
 		: readingSource(job.segments, job.speakerNames)
-}
-
-/** The chat explicitly uses Codex without changing the user's default Agent or its settings. */
-export function codexChatConnection(connection: AiConnection): AiConnection | null {
-	if (!connection.agents.codex.executable.trim()) return null
-	return { ...structuredClone(connection), agent: 'codex' }
 }
 
 function checkCancelled(signal: AbortSignal) {

@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AgentError, type AiClient } from '~/lib/ai/client'
-import { DEFAULT_AI } from '~/lib/ai/config'
 import { READING_SKILL_VERSION, readingSource } from '~/lib/ai/reading-draft'
 import { inputBudgetBytes, utf8Bytes } from '~/lib/ai/text'
 import {
-	answerTranscript, CHAT_QUESTION_LIMIT, codexChatConnection, transcriptChatSource, TranscriptChatError,
+	answerTranscript, CHAT_QUESTION_LIMIT, transcriptChatSource, TranscriptChatError,
 	type AnswerTranscriptInput,
 } from './transcript-chat'
 
@@ -40,7 +39,7 @@ function expectBudget(client: ReturnType<typeof setup>['client'], contextTokens 
 	}
 }
 
-describe('transcript chat source and Codex selection', () => {
+describe('transcript chat source', () => {
 	it('uses a current reading draft and falls back to the full original when the draft is stale', () => {
 		const segments = [{ start: 0, stop: 1, text: '第一句。' }, { start: 1, stop: 2, text: '末尾一句。' }]
 		const source = readingSource(segments)
@@ -53,20 +52,6 @@ describe('transcript chat source and Codex selection', () => {
 	it('retains speaker boundaries in the source', () => {
 		expect(transcriptChatSource({ segments: [{ start: 0, stop: 1, text: '提问', speaker: 0 }, { start: 1, stop: 2, text: '回答', speaker: 1 }],
 			speakerNames: { 0: '主持人', 1: '嘉宾' } })).toBe('[主持人] 提问\n\n[嘉宾] 回答')
-	})
-
-	it('uses explicitly configured Codex even if another default is selected, without mutating preferences', () => {
-		const connection = structuredClone(DEFAULT_AI.connection)
-		connection.agent = 'claude'
-		expect(codexChatConnection(connection)).toBeNull()
-		connection.agents.codex = { executable: '/private/codex', model: 'codex-model' }
-		const selected = codexChatConnection(connection)!
-		expect(selected).toMatchObject({ agent: 'codex', agents: { codex: { executable: '/private/codex', model: 'codex-model' } } })
-		selected.agents.codex.model = 'changed'
-		expect(connection.agent).toBe('claude')
-		expect(connection.agents.codex.model).toBe('codex-model')
-		connection.agents.codex.executable = '  '
-		expect(codexChatConnection(connection)).toBeNull()
 	})
 })
 

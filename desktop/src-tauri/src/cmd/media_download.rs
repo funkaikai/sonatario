@@ -1,7 +1,7 @@
 //! Task-scoped downloads with bounded output, cancellation and verified audio/video.
 use super::{
     files::get_ffmpeg_path, media_auth::download_cookies, media_failure::DownloadFailure, media_input::prepare_media_source,
-    media_proxy,
+    media_proxy, ytdlp::resolve_media_downloader,
 };
 use eyre::{bail, ContextCompat, Result};
 use once_cell::sync::Lazy;
@@ -18,7 +18,7 @@ use std::{
 };
 #[cfg(test)]
 use std::path::PathBuf;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader},
     process::{Child, Command},
@@ -169,24 +169,6 @@ fn emit_progress(app: &AppHandle, request_id: &str, stage: &'static str, progres
             progress,
         },
     );
-}
-
-pub(crate) fn downloader_name() -> &'static str {
-    if cfg!(windows) {
-        if cfg!(target_arch = "aarch64") {
-            "yt-dlp_arm64.exe"
-        } else {
-            "yt-dlp.exe"
-        }
-    } else if cfg!(target_os = "linux") {
-        if cfg!(target_arch = "aarch64") {
-            "yt-dlp_linux_aarch64"
-        } else {
-            "yt-dlp_linux"
-        }
-    } else {
-        "yt-dlp_macos"
-    }
 }
 
 pub(crate) fn process_command(executable: &Path) -> Command {
@@ -362,6 +344,7 @@ async fn run_download(
             code = failure.reason.code, http_status = failure.reason.http_status,
             api_code = failure.reason.api_code, exit_code = failure.exit_code, phase = failure.phase,
             authenticated, proxy_mode, "media_download_failed");
+        let phase = failure.phase;
         let failure = failure.reason;
         if failure.auth_expired {
             if let Some(cookies) = &cookies {
@@ -369,8 +352,18 @@ async fn run_download(
             }
         }
         let Some(delay) = failure.retry_delay(retries) else {
-            if platform == "douyin" && failure.code == "cookies_required" {
-                bail!("下载器无法解析抖音视频详情，可能是会话校验或平台兼容问题。即使浏览器能播放，也可能下载失败；可先保存视频后选择本地文件");
+            if platform == "douyin" && phase == "extracting" && matches!(failure.code, "access_denied" | "auth_required" | "cookies_required") {
+                let detail = match failure.http_status {
+                    Some(403) => "抖音拒绝了下载器的视频详情请求（HTTP 403）。",
+                    Some(401) => "抖音要求验证下载器的视频详情请求（HTTP 401）。",
+                    _ => "下载器无法读取抖音视频详情，可能是会话校验或平台兼容问题。",
+                };
+                let next_step = if authenticated {
+                    "本次已携带登录态。请在浏览器确认视频能实际播放，可尝试重新连接抖音账号，或选择本地文件。"
+                } else {
+                    "本次未携带登录态。可在设置 → 收藏来源 → 抖音连接自己的账号后重试，或选择本地文件。"
+                };
+                bail!("{detail}{next_step}");
             }
             bail!(failure.user_message(platform == "bilibili", authenticated));
         };
@@ -399,11 +392,14 @@ async fn run_attempt(
 ) -> Result<std::result::Result<String, AttemptFailure>> {
     let output = directory.join("media.%(ext)s");
     let mut command = process_command(executable);
+    // Douyin may report the actual HTTP status in a warning before a generic cookie error.
+    if media_platform(url) != "douyin" {
+        command.arg("--no-warnings");
+    }
     command.args([
         "--ignore-config",
         "--no-cache-dir",
         "--no-playlist",
-        "--no-warnings",
         "--newline",
         "--progress",
         "--no-simulate",
@@ -594,15 +590,8 @@ pub async fn download_media(
         _ = tokio::time::sleep(Duration::from_secs(90)) => bail!("链接解析超时，请检查网络或重试"),
     };
     ensure_active(&request.flag)?;
-    let executable = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|_| eyre::eyre!("无法获取下载器目录"))?
-        .join(downloader_name());
-    if !executable.is_file() {
-        bail!("媒体下载器尚未安装，请先安装 yt-dlp 后重试");
-    }
-    #[cfg(unix)]
+    let executable = resolve_media_downloader(&app)?;
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         use std::os::unix::fs::PermissionsExt;
         tokio::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))

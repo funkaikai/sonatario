@@ -40,6 +40,7 @@ beforeEach(() => {
 	mocks.invoke.mockResolvedValue(undefined)
 	mocks.write.mockResolvedValue(true)
 	const ai = structuredClone(DEFAULT_AI)
+	ai.connection.agent = 'codex'
 	ai.connection.agents.codex.executable = '/configured/codex'
 	mocks.preference.mockReturnValue({
 		modelPath: '/model', modelOptions: { lang: 'zh' }, modelMetadata: { capabilities: { engine: 'qwen3-asr' } },

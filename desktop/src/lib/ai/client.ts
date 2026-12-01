@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { isAgentId, type AgentConfig, type AgentId, type AiConnection } from './config'
+import { BUNDLED_DSH, isAgentId, type AgentConfig, type AgentId, type AiConnection } from './config'
 import { MAX_PROMPT_BYTES, utf8Bytes } from './text'
 
 export { chunkLines, countBodyPlaceholders, fillPrompt, inputBudgetBytes, outputTokens, utf8Bytes } from './text'
@@ -30,6 +30,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 	invalid_path: 'CLI 路径无效，请重新选择可执行文件。',
 	incompatible: '当前 CLI 版本不支持所需的受限运行方式，请查看设置。',
 	auth_required: 'CLI 需要登录，请在终端完成登录后重试。',
+	dsh_auth_required: '请在设置 → AI 中填写有效的 DeepSeek API Key。',
 	permission_denied: 'CLI 拒绝了本次文本任务所需的权限，请检查 CLI 配置。',
 	spawn_failed: 'CLI 启动失败，请检查可执行文件与运行环境。',
 	execution_failed: 'CLI 调用失败，请检查登录状态、模型配置、账号额度与网络后重试。',
@@ -67,6 +68,7 @@ export function validateConnection(connection: AiConnection): asserts connection
 	if (!isAgentId(connection?.agent)) throw new AgentError('not_selected')
 	const config = connection.agents?.[connection.agent]
 	if (!config || typeof config.executable !== 'string' || typeof config.model !== 'string') throw new AgentError('invalid_request')
+	if (connection.agent === 'dsh' && config.executable !== BUNDLED_DSH) throw new AgentError('dsh_auth_required')
 	if (config.executable.length > 4096 || config.executable.includes('\0')) throw new AgentError('invalid_path')
 	if (config.model.length > 256 || /[\0\r\n]/.test(config.model)) throw new AgentError('invalid_request')
 }

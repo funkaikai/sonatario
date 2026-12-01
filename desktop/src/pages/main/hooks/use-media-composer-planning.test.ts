@@ -33,6 +33,7 @@ function plan(instruction = '前3集，第三集不要'): MediaTaskPlan {
 beforeEach(() => {
 	vi.resetAllMocks()
 	const ai = structuredClone(DEFAULT_AI)
+	ai.connection.agent = 'codex'
 	ai.connection.agents.codex.executable = '/configured/codex'
 	preference = { modelPath: '/models/original', modelOptions: { lang: 'auto' }, ai } as Preference
 	queue = { enqueue: vi.fn() } as unknown as TranscribeQueue

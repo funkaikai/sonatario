@@ -1,15 +1,14 @@
 //! Bounded FFmpeg sampling and stable-picture selection; source frames stay on this computer.
 use super::{active, storage, IllustratedFrame, Manifest, MAX_DURATION, MAX_FRAMES, MAX_IMAGE};
-use crate::cmd::media_download::{
-    cancelled, configure_download_proxy, downloader_name, kill_process, process_command, RequestGuard,
-};
+use crate::cmd::media_download::{cancelled, configure_download_proxy, kill_process, process_command, RequestGuard};
 use crate::cmd::media_failure::DownloadFailure;
+use crate::cmd::ytdlp::resolve_media_downloader;
 use eyre::{bail, ContextCompat, Result};
 use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
     process::Command,
@@ -192,7 +191,7 @@ pub(super) async fn source(
         _ = cancelled(&request.flag) => bail!("图文笔记已取消"),
         _ = tokio::time::sleep(Duration::from_secs(60)) => bail!("图文笔记处理超时，请选择较短的视频"),
     };
-    let executable = app.path().app_local_data_dir()?.join(downloader_name());
+    let executable = resolve_media_downloader(app)?;
     let cookies = super::super::media_auth::download_cookies(source.url.as_str(), work)?;
     let mut command = download_command(&executable, ffmpeg, work);
     if let Some(cookies) = &cookies {

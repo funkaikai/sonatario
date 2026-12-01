@@ -59,7 +59,7 @@ fn check_directory_path(path: &Path) -> Result<(), AgentError> {
     Ok(())
 }
 
-fn private_directory(path: &Path) -> Result<(), AgentError> {
+pub(super) fn private_directory(path: &Path) -> Result<(), AgentError> {
     check_directory_path(path)?;
     fs::create_dir_all(path).map_err(|_| io_error())?;
     #[cfg(unix)]
@@ -70,7 +70,7 @@ fn private_directory(path: &Path) -> Result<(), AgentError> {
     Ok(())
 }
 
-fn read_optional(path: &Path, limit: u64) -> Result<Option<String>, AgentError> {
+pub(super) fn read_optional(path: &Path, limit: u64) -> Result<Option<String>, AgentError> {
     check_directory_path(path.parent().ok_or_else(io_error)?)?;
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
@@ -194,7 +194,7 @@ fn configured(mut config: DocumentMut, base_url: &str) -> Result<DocumentMut, Ag
     Ok(config)
 }
 
-fn staged_file(directory: &Path, contents: &[u8]) -> Result<NamedTempFile, AgentError> {
+pub(super) fn staged_file(directory: &Path, contents: &[u8]) -> Result<NamedTempFile, AgentError> {
     let mut builder = tempfile::Builder::new();
     builder.prefix(".vibe-api-");
     #[cfg(unix)]

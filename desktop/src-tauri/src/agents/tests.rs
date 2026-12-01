@@ -35,6 +35,41 @@ fn codex_only_accepts_completed_assistant_items() {
 }
 
 #[test]
+fn dsh_returns_only_the_final_answer_of_a_completed_turn() {
+    let mut parser = Protocol::new(AgentId::Dsh);
+    for line in [
+        r#"{"type":"session","sessionId":"separate"}"#,
+        r#"{"type":"thinking","text":"private reasoning"}"#,
+        r#"{"type":"text","text":"truncated answer","truncated":true}"#,
+        r#"{"type":"status","phase":"turn_end","reason":{"kind":"completed"}}"#,
+    ] {
+        assert_eq!(parser.line(line).unwrap(), None);
+    }
+    assert_eq!(
+        parser.line(r#"{"type":"final","text":"Full answer"}"#).unwrap().as_deref(),
+        Some("Full answer"),
+    );
+    assert_eq!(parser.finish().unwrap(), "Full answer");
+
+    let mut parser = Protocol::new(AgentId::Dsh);
+    parser
+        .line(r#"{"type":"status","phase":"turn_end","reason":{"kind":"error"}}"#)
+        .unwrap();
+    assert_eq!(parser.line(r#"{"type":"final","text":"Partial answer"}"#).unwrap(), None);
+    assert!(parser.finish().is_err());
+}
+
+#[test]
+fn dsh_rejects_tools_and_external_executables() {
+    let error = super::detect::resolve(AgentId::Dsh, "/usr/local/bin/dsh").unwrap_err();
+    assert_eq!(error.code, "invalid_path");
+    let mut parser = Protocol::new(AgentId::Dsh);
+    let error = parser.line(r#"{"type":"tool_call","tool":"shell"}"#).unwrap_err();
+    assert_eq!(error.code, "permission_denied");
+    assert!(parser.finish().is_err());
+}
+
+#[test]
 fn late_protocol_failure_does_not_save_partial_answer() {
     let mut parser = Protocol::new(AgentId::Codex);
     parser
@@ -286,7 +321,7 @@ async fn local_smoke() {
         prompt: "Reply with the single word OK.".into(),
         timeout_ms: 90_000,
     };
-    let result = super::execute(&request, &Cancellation::default(), &AgentState::default(), |_| Ok(())).await;
+    let result = super::execute(&request, &Cancellation::default(), &AgentState::default(), None, |_| Ok(())).await;
     match result {
         Ok(text) => {
             let ok = text.trim() == "OK";
@@ -315,7 +350,7 @@ async fn local_reading_smoke() {
         prompt: format!("{}\n\n执行内置规则 transcript-proofread，规则版本 1.0.0。这是第 1 / 1 块。必须按返回协议提交本块完整结果。\n转录数据（JSON）：\n{data}", rules.trim()),
         timeout_ms: 120_000,
     };
-    let result = super::execute(&request, &Cancellation::default(), &AgentState::default(), |_| Ok(())).await;
+    let result = super::execute(&request, &Cancellation::default(), &AgentState::default(), None, |_| Ok(())).await;
     let raw = result.unwrap_or_else(|error| panic!("CLI proofreading failed: {}", error.code));
     let value: serde_json::Value = serde_json::from_str(raw.trim()).expect("CLI must return complete JSON");
     assert_eq!(value["continuesPrevious"], false);

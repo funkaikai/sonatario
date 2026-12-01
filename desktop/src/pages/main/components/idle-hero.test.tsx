@@ -47,6 +47,7 @@ function makeSession() {
 
 function configuredAi() {
 	const ai = structuredClone(DEFAULT_AI)
+	ai.connection.agent = 'codex'
 	ai.connection.agents.codex.executable = '/mock/bin/codex'
 	return ai
 }
@@ -302,7 +303,8 @@ describe('统一转录输入框', () => {
 		expect(screen.getByRole('heading', { name: 'Speak To Text, Everywhere.' })).toBeTruthy()
 		expect(screen.getByText('粘贴视频链接或分享文案，也可以选择本地音视频、直接录音')).toBeTruthy()
 		expect(screen.getByLabelText('视频链接来源示例')).toBeTruthy()
-		for (const name of ['B 站', 'YouTube', '抖音', '小红书', '微博']) expect(screen.getByRole('img', { name })).toBeTruthy()
+		for (const name of ['B 站', 'YouTube', '小红书', '微博']) expect(screen.getByRole('img', { name })).toBeTruthy()
+		expect(screen.queryByRole('img', { name: '抖音' })).toBeNull()
 		expect(screen.getByText('链接、分享文案、本地文件和录音都可直接转录，无需配置 CLI Agent；完成后展示原始转录。')).toBeTruthy()
 		expect(screen.queryByText(/提交的文字由所选 CLI Agent 判断是否为转录请求/)).toBeNull()
 		expect(screen.queryByText(/百炼.*判断转录意图|API Key.*业务空间/)).toBeNull()

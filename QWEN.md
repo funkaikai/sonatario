@@ -30,12 +30,21 @@ App 名称为 `Sonatario`，为兼容已有安装继续使用标识符 `com.funk
 chore setup
 cd desktop
 pnpm install --frozen-lockfile
-pnpm exec tauri build --bundles app
+pnpm exec tauri build --bundles app --no-sign
 cd ..
-codesign --force --deep --sign - --entitlements desktop/src-tauri/entitlements.plist 'target/release/bundle/macos/Sonatario.app'
+app=target/release/bundle/macos/Sonatario.app
+for sidecar in ffmpeg qwen-asr vibe-server; do
+  codesign --force --sign - --options runtime --entitlements desktop/src-tauri/entitlements.plist "$app/Contents/MacOS/$sidecar"
+done
+codesign --force --sign - --options runtime --entitlements desktop/src-tauri/entitlements.plist "$app"
+codesign --verify --deep --strict "$app"
 ```
 
-`chore setup` 会准备上游 FFmpeg / vibe-server 及额外的原生 Qwen 程序。也可单独运行 `uv run scripts/prepare_qwen.py`；如果需要代理，添加 `--proxy http://127.0.0.1:7890`。原生源码下载使用固定 SHA256，打包时包含其 MIT 许可证。Python 仅用于构建，不随 App 运行。
+`chore setup` 会准备 FFmpeg、vibe-server、Qwen 原生引擎和固定版本的 yt-dlp。可用 `uv run scripts/prepare_macos_media.py --yt-dlp <binary>` 从本地文件准备 yt-dlp，脚本会校验固定的 SHA-256。App 内的 yt-dlp 保留上游签名。
+
+首个 Beta 使用从对应源码构建的 FFmpeg 和 FFprobe。按对应源码归档中的说明构建后，将两个可执行文件以 `ffmpeg-aarch64-apple-darwin` 和 `ffprobe-aarch64-apple-darwin` 放入 `desktop/src-tauri/binaries/release-media/`，并将归档中的 `FFmpeg-LGPL-2.1.txt` 和 `LAME-COPYING.txt` 放入同一目录。构建时给 Tauri 传入 `--config src-tauri/tauri.beta.conf.json`。签名时对包内的 `ffprobe` 执行与 `ffmpeg` 相同的步骤。
+
+安装包禁止包含任何模型权重，包括 Whisper、Qwen、VAD 和说话人分离模型。用户通过应用下载或选择本地模型，权重保存在应用包之外。
 
 上游 `upgrade` 自动替换官方 App 的任务在本 fork 中已禁用。构建结果位于 `target/release/bundle/macos/Sonatario.app`。
 

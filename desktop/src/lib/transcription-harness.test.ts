@@ -8,6 +8,7 @@ import bundledSkill from './ai/skills/vibe-media-planner/SKILL.md?raw'
 const invoke = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class { onmessage = () => {} } }))
 const connection = structuredClone(DEFAULT_AI.connection)
+connection.agent = 'codex'
 connection.agents.codex.executable = '/configured/codex'
 const url = 'https://youtu.be/test'
 const text = `转录这个视频 ${url}`

@@ -276,7 +276,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 							)}
 
 							{!subpage && activeSection === 'network-proxy' && <NetworkProxySection />}
-							{!subpage && activeSection === 'favorites' && <FavoritesSection />}
+							{!subpage && activeSection === 'favorites' && <FavoritesSection onManageBilibiliLogin={() => goTo('media-auth')} />}
 							{!subpage && activeSection === 'media-auth' && <MediaAuthSection />}
 							{!subpage && activeSection === 'content-sharing' && <ContentSharingSection />}
 

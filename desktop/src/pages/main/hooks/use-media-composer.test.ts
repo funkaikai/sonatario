@@ -668,6 +668,27 @@ describe('基础转录无需 CLI', () => {
 		expect(mocks.invoke).not.toHaveBeenCalled()
 		expect(queue.enqueue).not.toHaveBeenCalled()
 	})
+	it('pauses Douyin share links while retaining local-file and mixed-link transcription', async () => {
+		const { result } = setup()
+		const douyin = '分享 https\\://v.douyin.com/example/'
+		act(() => result.current.setText(douyin))
+		await act(() => result.current.submit())
+		expect(result.current.notice).toContain('抖音链接转录暂未开放')
+		expect(result.current.text).toBe(douyin)
+		expect(mocks.download).not.toHaveBeenCalled()
+		expect(queue.enqueue).not.toHaveBeenCalled()
+
+		act(() => result.current.addFiles([localFile]))
+		await act(() => result.current.submit())
+		expect(queue.enqueue).toHaveBeenCalledExactlyOnceWith([expect.objectContaining(localFile)], expect.anything())
+		expect(mocks.download).not.toHaveBeenCalled()
+
+		act(() => result.current.setText(`${douyin} ${first}`))
+		await act(() => result.current.submit())
+		expect(result.current.notice).toContain('抖音链接转录暂未开放')
+		expect(mocks.download).toHaveBeenCalledExactlyOnceWith(first, expect.any(String))
+		expect(queue.enqueue).toHaveBeenCalledTimes(2)
+	})
 	it('accepts an attachment with text but rejects unsafe URLs before any download or attachment submission', async () => {
 		const { result } = setup()
 		act(() => { result.current.setText('转录所选音频'); result.current.addFiles([localFile]) })

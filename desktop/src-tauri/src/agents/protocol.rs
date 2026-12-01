@@ -33,6 +33,7 @@ impl Protocol {
         let piece = match self.agent {
             AgentId::Claude => self.claude(kind, &value),
             AgentId::Codex => self.codex(kind, &value),
+            AgentId::Dsh => self.dsh(kind, &value)?,
             AgentId::Gemini => self.gemini(kind, &value),
             AgentId::Opencode => self.opencode(kind, &value),
         };
@@ -111,6 +112,38 @@ impl Protocol {
             return value["content"].as_str().map(str::to_owned);
         }
         None
+    }
+
+    fn dsh(&mut self, kind: &str, value: &Value) -> Result<Option<String>, AgentError> {
+        match kind {
+            "tool_call" | "tool_result" => {
+                self.failed = true;
+                Err(AgentError::new("permission_denied", "DSH 返回了工具事件，已停止文字任务。"))
+            }
+            "error" => {
+                self.failed = true;
+                let message = value["message"].as_str().unwrap_or_default();
+                let lower = message.to_ascii_lowercase();
+                if lower.contains("missing_credential") || lower.contains("no api key for provider route") {
+                    Err(AgentError::new("dsh_auth_required", "请在 AI 助手设置中配置 DSH API Key。"))
+                } else {
+                    Err(classify_failure(message))
+                }
+            }
+            // Exit status is checked by the runner. Never publish an answer from a failed turn.
+            "status" if value["phase"] == "turn_end" => {
+                self.partial = value["reason"]["kind"] == "completed";
+                Ok(None)
+            }
+            // Committed text events can be truncated or duplicated in the final answer.
+            "final" if !self.terminal => {
+                let text = value["text"].as_str().ok_or_else(AgentError::protocol)?;
+                self.terminal = self.partial;
+                Ok(self.terminal.then(|| text.to_owned()))
+            }
+            "final" => Err(AgentError::protocol()),
+            _ => Ok(None),
+        }
     }
 
     fn opencode(&mut self, kind: &str, value: &Value) -> Option<String> {

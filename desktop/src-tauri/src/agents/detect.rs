@@ -34,6 +34,9 @@ pub fn search_path() -> std::ffi::OsString {
 }
 
 pub fn resolve(agent: AgentId, explicit: &str) -> Result<PathBuf, AgentError> {
+    if agent == AgentId::Dsh {
+        return super::adapters::resolve_dsh(explicit);
+    }
     let path = if explicit.trim().is_empty() {
         which::which_in(agent.binary(), Some(search_path()), "/")
             .map_err(|_| AgentError::new("not_installed", "未检测到 CLI，请先安装或选择可执行文件。"))?
@@ -50,6 +53,9 @@ pub fn resolve(agent: AgentId, explicit: &str) -> Result<PathBuf, AgentError> {
 pub async fn inspect(agent: AgentId, explicit: &str, cancel: &Cancellation) -> Result<(PathBuf, String), AgentError> {
     let path = resolve(agent, explicit)?;
     let dir = tempfile::tempdir().map_err(|_| AgentError::new("io_error", "无法创建 CLI 检测目录。"))?;
+    if agent == AgentId::Dsh {
+        return super::adapters::inspect_dsh(path, dir.path(), cancel).await;
+    }
     let mut cmd = runner::command(&path);
     cmd.arg("--version").current_dir(dir.path()).env("PATH", search_path());
     let version = runner::capture(cmd, cancel).await?;
@@ -72,6 +78,7 @@ pub async fn inspect(agent: AgentId, explicit: &str, cancel: &Cancellation) -> R
             "--output-format",
         ],
         AgentId::Codex => &["--json", "--ephemeral", "--sandbox", "--skip-git-repo-check", "--config"],
+        AgentId::Dsh => unreachable!("DSH is inspected using its bundled profile"),
         AgentId::Gemini => &["--output-format", "--admin-policy", "--extensions", "--prompt"],
         AgentId::Opencode => &["--standalone"],
     };

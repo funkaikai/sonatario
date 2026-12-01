@@ -97,4 +97,13 @@ describe('explicit favorites submission', () => {
 		act(() => { expect(result.current.submitFavorites(entries)).toBe(false) })
 		expect(queue.enqueue).not.toHaveBeenCalled()
 	})
+	it('leaves Douyin favorites out of transcription batches', async () => {
+		const { result } = setup()
+		const douyin = { source: { ...source, platform: 'douyin' as const }, item: { ...item, url: 'https://www.douyin.com/video/123' } }
+		act(() => { expect(result.current.submitFavorites([douyin])).toBe(false) })
+		expect(mocks.download).not.toHaveBeenCalled()
+		act(() => { expect(result.current.submitFavorites([douyin, { source, item }])).toBe(true) })
+		await waitFor(() => expect(queue.enqueue).toHaveBeenCalledTimes(1))
+		expect(mocks.download).toHaveBeenCalledExactlyOnceWith(item.url, expect.any(String))
+	})
 })

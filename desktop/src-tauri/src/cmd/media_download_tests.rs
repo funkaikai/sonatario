@@ -19,12 +19,34 @@ async fn douyin_cookie_error_does_not_assume_the_browser_session_is_invalid() {
     let error = run_download(&|_, _| {}, &request, "https://www.douyin.com/video/123", &executable,
         "/unused", directory.path(), Instant::now(), None, DownloadKind::Audio, None).await.unwrap_err();
     assert!(error.to_string().contains("会话校验或平台兼容问题"));
-    assert!(error.to_string().contains("即使浏览器能播放"));
+    assert!(error.to_string().contains("本次未携带登录态"));
+    assert!(error.to_string().contains("设置 → 收藏来源 → 抖音"));
     assert!(error.to_string().contains("本地文件"));
     assert!(!error.to_string().contains("需要有效的抖音浏览器会话"));
     assert!(!error.to_string().contains("B 站"));
     assert!(!error.to_string().contains("扫码"));
     assert!(!error.to_string().contains("Fresh cookies"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn douyin_detail_forbidden_keeps_the_http_status_and_reports_the_supplied_login() {
+    let directory = tempfile::tempdir().unwrap();
+    let executable = fake_downloader(directory.path(), r#"
+for arg in "$@"; do
+    if [ "$arg" = '--no-warnings' ]; then exit 2; fi
+done
+printf '%s\n' 'WARNING: [Douyin] 123: Failed to download web detail JSON: HTTP Error 403: Forbidden' >&2
+printf '%s\n' 'ERROR: [Douyin] 123: Fresh cookies (not necessarily logged in) are needed' >&2
+exit 1
+"#);
+    let request = RequestGuard::begin("test-douyin-forbidden".into()).unwrap();
+    let cookies = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+    let error = run_download(&|_, _| {}, &request, "https://www.douyin.com/video/123", &executable,
+        "/unused", directory.path(), Instant::now(), None, DownloadKind::Audio, Some(cookies.path())).await.unwrap_err().to_string();
+    assert!(error.contains("视频详情请求（HTTP 403）"));
+    assert!(error.contains("本次已携带登录态"));
+    assert!(!error.contains("Fresh cookies"));
 }
 
 #[cfg(unix)]

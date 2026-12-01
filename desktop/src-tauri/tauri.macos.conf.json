@@ -1,8 +1,18 @@
 {
 	"bundle": {
 		"externalBin": ["binaries/vibe-server", "binaries/ffmpeg", "binaries/qwen-asr"],
-		"resources": { "resources/qwen-asr-LICENSE": "resources/qwen-asr-LICENSE", "../../docs/COURSE2MD_NOTICE.md": "licenses/course2md-MIT.md" },
+		"resources": {
+			"resources/qwen-asr-LICENSE": "resources/qwen-asr-LICENSE",
+			"resources/media-licenses/yt-dlp-LICENSE": "licenses/yt-dlp-LICENSE",
+			"resources/media-licenses/yt-dlp-THIRD_PARTY_LICENSES.txt": "licenses/yt-dlp-THIRD_PARTY_LICENSES.txt",
+			"resources/media-NOTICE.md": "licenses/media-NOTICE.md",
+			"../../docs/COURSE2MD_NOTICE.md": "licenses/course2md-MIT.md"
+		},
 		"macOS": {
+			"files": {
+				"MacOS/yt-dlp_macos": "binaries/yt-dlp_macos",
+				"Resources/dsh": "binaries/dsh-runtime"
+			},
 			"entitlements": "entitlements.plist",
 			"hardenedRuntime": true,
 			"dmg": {

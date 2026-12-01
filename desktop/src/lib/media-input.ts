@@ -3,6 +3,12 @@ import { hasConfiguredAgent, type AiConnection } from './ai/config'
 
 export type MediaPlatform = 'bilibili' | 'xiaohongshu' | 'youtube' | 'douyin' | 'weibo' | 'direct'
 
+export const DOUYIN_TRANSCRIPTION_UNAVAILABLE = '抖音链接转录暂未开放。可选择已保存的本地音视频文件。'
+
+export function supportsMediaUrlTranscription(platform: MediaPlatform): boolean {
+	return platform !== 'douyin'
+}
+
 export interface ResolvedMediaLink {
 	url: string
 	platform: MediaPlatform
@@ -13,10 +19,12 @@ export const MEDIA_INPUT_MAX_LINKS = 20
 export const MEDIA_INPUT_TIMEOUT_MS = 60_000
 const MAX_RESPONSE_LENGTH = 32_000
 const platforms: MediaPlatform[] = ['bilibili', 'xiaohongshu', 'youtube', 'douyin', 'weibo', 'direct']
+const mediaLinkStart = /(https?)\\?:\/\//i
+const mediaLinks = new RegExp(mediaLinkStart.source + /[^\s<>"'`，。！？；：、（）【】《》「」『』]+/.source, 'giu')
 
 /** 首页识别链接标记；意图通过后仍由严格解析器校验，非法链接不能进入下载。 */
 export function hasMediaLink(text: string): boolean {
-	return /https?:\/\//i.test(text)
+	return mediaLinkStart.test(text)
 }
 
 export class MediaInputError extends Error {
@@ -91,10 +99,10 @@ export function mediaPlatform(url: string): MediaPlatform {
 /** 从分享文案提取 URL，不把标题、口令或中文标点误当作下载地址。 */
 export function extractMediaUrls(text: string): string[] {
 	if (text.length > MEDIA_INPUT_MAX_LENGTH) throw new MediaInputError('input', `输入过长，请控制在 ${MEDIA_INPUT_MAX_LENGTH} 字以内。`)
-	const matches = text.match(/https?:\/\/[^\s<>"'`，。！？；：、（）【】《》「」『』]+/giu) ?? []
+	const matches = text.match(mediaLinks) ?? []
 	const urls = new Set<string>()
 	for (const match of matches) {
-		let candidate = match.replace(/[.,;:!?]+$/, '')
+		let candidate = match.replace(mediaLinkStart, '$1://').replace(/[.,;:!?]+$/, '')
 		// 英文括号可能是合法路径，只有未配对的闭括号属于分享文案边界。
 		for (const [open, close] of [
 			['(', ')'],

@@ -2,7 +2,7 @@ import { listen } from '@tauri-apps/api/event'
 import { remove } from '@tauri-apps/plugin-fs'
 import { useEffect, useRef, useState } from 'react'
 import { hasConfiguredAgent } from '~/lib/ai/config'
-import { extractMediaUrls, hasMediaLink, MediaInputError, resolveMediaInput } from '~/lib/media-input'
+import { DOUYIN_TRANSCRIPTION_UNAVAILABLE, extractMediaUrls, hasMediaLink, MediaInputError, mediaPlatform, resolveMediaInput, supportsMediaUrlTranscription } from '~/lib/media-input'
 import { cancelMediaDownload, downloadMedia, ensureMediaDownloader } from '~/lib/media-download'
 import { readMediaSubtitles, type SubtitlePayload } from '~/lib/media-subtitles'
 import { lockModel } from '~/lib/model-lock'
@@ -191,14 +191,16 @@ export function useMediaComposer(preference: Preference, queue: TranscribeQueue)
 						: await resolveMediaInput(item.input, snapshot.ai.connection, controller.signal))
 					if (controller.signal.aborted) break
 					if (!links.length) throw new Error('未找到可用媒体链接，请检查输入后重试。')
-					const targets: PendingItem[] = item.kind === 'url' ? [{ ...item, input: links[0].url }]
-						: links.map((link) => ({ id: nextId(), label: new URL(link.url).hostname, input: link.url,
+					const supported = links.filter(({ url }) => supportsMediaUrlTranscription(mediaPlatform(url)))
+					if (supported.length < links.length) setNotice(DOUYIN_TRANSCRIPTION_UNAVAILABLE)
+					const targets: PendingItem[] = item.kind === 'url' ? supported.slice(0, 1).map(({ url }) => ({ ...item, input: url }))
+						: supported.map((link) => ({ id: nextId(), label: new URL(link.url).hostname, input: link.url,
 							kind: 'url', stage: 'queued', progress: null, skill: item.skill ?? item.plan?.skill,
 							...(item.generateIllustrations ? { generateIllustrations: true } : {}),
 							planningSkill: item.planningSkill,
 							...('scope' in link ? { taskSource: link, originText: item.originText ?? item.input } : {}) }))
 					for (const target of targets) attemptIds.add(target.id)
-					if (item.kind === 'text') commit(itemsRef.current.flatMap((entry) => entry.id === item.id ? targets : [entry]))
+					if (item.kind === 'text' || !targets.length) commit(itemsRef.current.flatMap((entry) => entry.id === item.id ? targets : [entry]))
 					for (const target of targets) {
 						if (controller.signal.aborted) break
 						const semanticCollection = target.taskSource?.scope === 'collection' && Boolean(target.taskSource.instruction.trim())
@@ -244,6 +246,11 @@ export function useMediaComposer(preference: Preference, queue: TranscribeQueue)
 						...(target.generateIllustrations ? { generateIllustrations: true } : {}),
 						...(target.planningSkill ? { planningSkill: target.planningSkill } : {}) })
 					patch(target.id, { stage: 'ready', progress: null, error: undefined })
+					continue
+				}
+				if (!supportsMediaUrlTranscription(mediaPlatform(target.input))) {
+					setNotice(DOUYIN_TRANSCRIPTION_UNAVAILABLE)
+					commit(itemsRef.current.filter((item) => item.id !== target.id))
 					continue
 				}
 				patch(target.id, { stage: 'downloading', phase: 'downloading', progress: null, error: undefined })
@@ -320,7 +327,12 @@ export function useMediaComposer(preference: Preference, queue: TranscribeQueue)
 		const illustrationOptions = illustrationsRef.current ? { generateIllustrations: true } : {}
 		await attempt(async (controller) => {
 			let plan: MediaTaskPlan | undefined
-			if (draft.text.trim()) {
+			const urls = extractMediaUrls(draft.text)
+			const onlyUnsupported = urls.length > 0 && urls.every((url) => !supportsMediaUrlTranscription(mediaPlatform(url)))
+			if (onlyUnsupported) {
+				setNotice(DOUYIN_TRANSCRIPTION_UNAVAILABLE)
+				if (!draft.files.length) return
+			} else if (draft.text.trim()) {
 				setDeciding(hasConfiguredAgent(submitted.ai.connection))
 				const result = await runTranscriptionHarness(draft.text, draft.files.length > 0, submitted.ai.connection, controller.signal).catch((cause) => {
 					if (mounted.current && !controller.signal.aborted) setHarnessErrorCode(cause instanceof MediaInputError ? cause.code : 'agent')
@@ -344,7 +356,7 @@ export function useMediaComposer(preference: Preference, queue: TranscribeQueue)
 				}
 				plan = result.plan
 			}
-			const containsCollection = extractMediaUrls(draft.text).some(isMediaCollectionUrl)
+			const containsCollection = urls.some(isMediaCollectionUrl)
 			if (!canTranscribe(submitted) && !containsCollection) {
 				setError('请先选择可用的语音识别模型')
 				return
@@ -358,7 +370,7 @@ export function useMediaComposer(preference: Preference, queue: TranscribeQueue)
 				.map((file) => ({ id: nextId(), label: file.name, kind: 'file', stage: 'queued', progress: null, input: file.path, file, planningSkill, ...illustrationOptions }))
 			// Retained text reuses only failed items; successful URLs never enter a retry again.
 			const newText: PendingItem[] =
-				(plan ? plan.sources.length > 0 : hasMediaLink(draft.text)) && !failed.some((item) => item.kind !== 'file')
+				!onlyUnsupported && (plan ? plan.sources.length > 0 : hasMediaLink(draft.text)) && !failed.some((item) => item.kind !== 'file')
 					? [{ id: nextId(), label: plan?.summary ?? '解析分享内容', input: draft.text, kind: 'text', stage: 'queued', progress: null, plan, skill: plan?.skill, planningSkill, originText: draft.text, ...illustrationOptions }]
 					: []
 			commit([...itemsRef.current, ...newFiles, ...newText])
@@ -369,7 +381,7 @@ export function useMediaComposer(preference: Preference, queue: TranscribeQueue)
 	/** Explicitly selected catalog URLs already express transcription intent. */
 	function submitFavorites(entries: FavoriteSelection[]): boolean {
 		if (runningRef.current || !mounted.current || !canTranscribe(live.current.preference)) return false
-		const chosen = uniqueFavorites(entries)
+		const chosen = uniqueFavorites(entries.filter(({ source }) => supportsMediaUrlTranscription(source.platform)))
 		if (!chosen.length || chosen.length > FAVORITES_LIMIT) return false
 		const pending: PendingItem[] = chosen.map(({ source, item }) => ({
 			id: nextId(), label: item.title, input: item.url, sourceUrl: item.url, kind: 'url', stage: 'queued', progress: null,

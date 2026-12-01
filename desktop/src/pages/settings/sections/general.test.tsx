@@ -31,7 +31,7 @@ describe('product help navigation', () => {
 			['功能总览', 'docs/FEATURE_MAP.md'],
 		]) {
 			fireEvent.click(screen.getByRole('button', { name: label }))
-			expect(openUrl).toHaveBeenLastCalledWith(`https://github.com/funkaikai/vibe/blob/fork/macos-baseline/${file}`)
+			expect(openUrl).toHaveBeenLastCalledWith(`https://github.com/funkaikai/sonatario/blob/sonatario-v3.2.2-beta.1/${file}`)
 		}
 		fireEvent.click(screen.getByRole('button', { name: m.reportIssue() }))
 		expect(reportIssue).toHaveBeenCalledOnce()

@@ -99,7 +99,7 @@ describe('AI preference persistence', () => {
 	it('still migrates incomplete AI settings exactly once', async () => {
 		await start({ version: 2, connection: { agent: 'codex' } })
 		expect(aiWrites()).toHaveLength(1)
-		expect(aiWrites()[0][1]).toEqual(DEFAULT_AI)
+		expect(aiWrites()[0][1]).toEqual({ ...DEFAULT_AI, connection: { ...DEFAULT_AI.connection, agent: 'codex' } })
 	})
 
 	it('applies a real external AI configuration without writing it back', async () => {

@@ -12,7 +12,9 @@ export interface LegacyLlmConfig {
 	openaiApiKey?: string
 }
 
-export type AgentId = 'claude' | 'codex' | 'gemini' | 'opencode'
+export type AgentId = 'dsh' | 'claude' | 'codex' | 'gemini' | 'opencode'
+
+export const BUNDLED_DSH = 'bundled:dsh'
 
 /** 安装、登录与模型服务配置由各 CLI 管理；这里仅保存应用的选择和覆盖值。 */
 export interface AgentConfig {
@@ -21,6 +23,13 @@ export interface AgentConfig {
 }
 
 export const AGENTS = [
+	{
+		id: 'dsh',
+		name: 'DeepSeek Harness (DSH)',
+		command: 'dsh',
+		installUrl: 'https://github.com/deepseek-ai/deepseek-harness',
+		loginHint: '填写 DeepSeek API Key 后使用。',
+	},
 	{
 		id: 'claude',
 		name: 'Claude Code',
@@ -62,6 +71,7 @@ export function hasConfiguredAgent(connection?: {
 } | null): boolean {
 	if (!isAgentId(connection?.agent)) return false
 	const executable = connection.agents?.[connection.agent]?.executable
+	if (connection.agent === 'dsh') return executable === BUNDLED_DSH
 	return typeof executable === 'string' && Boolean(executable.trim())
 }
 
@@ -147,9 +157,10 @@ export function presetPrompt(id: string) {
 export const DEFAULT_AI: AiSettings = {
 	version: 2,
 	connection: {
-		agent: 'codex',
+		agent: 'dsh',
 		contextTokens: 65_536,
 		agents: {
+			dsh: { executable: '', model: '' },
 			claude: { executable: '', model: '' },
 			codex: { executable: '', model: '' },
 			gemini: { executable: '', model: '' },
@@ -220,6 +231,7 @@ export function normalizeAiSettings(value: unknown, legacy?: unknown, autoSummar
 	const agents = Object.fromEntries(
 		AGENTS.map(({ id }) => {
 			const saved = record(savedAgents[id])
+			if (id === 'dsh') return [id, { executable: saved.executable === BUNDLED_DSH ? BUNDLED_DSH : '', model: '' }]
 			return [
 				id,
 				{

@@ -3,9 +3,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { Button } from '~/components/ui/button'
 import { Spinner } from '~/components/ui/spinner'
+import { AGENTS, hasConfiguredAgent } from '~/lib/ai/config'
 import { openSettingsSection } from '~/lib/app'
 import { useSession } from '../session'
-import { CHAT_QUESTION_LIMIT, codexChatConnection } from '../lib/transcript-chat'
+import { CHAT_QUESTION_LIMIT } from '../lib/transcript-chat'
 import { useTranscriptChatHeight } from '../hooks/use-transcript-chat-height'
 import NoteCollectAnswer from './note-collect-answer'
 
@@ -31,9 +32,12 @@ export default function TranscriptChat({ onFocusChange }: { onFocusChange?: (foc
 	const thread = job?.thread ?? []
 	const open = Boolean(expanded[id])
 	const size = useTranscriptChatHeight(open, () => setExpanded((all) => ({ ...all, [id]: true })))
-	const configured = Boolean(codexChatConnection(preference.ai.connection))
+	const connection = preference.ai.connection
+	const configured = hasConfiguredAgent(connection)
 	const ready = job?.status === 'done' && job.segments.some((segment) => segment.text.trim())
 	const pending = Boolean(run?.pending)
+	const agent = AGENTS.find((item) => item.id === (pending ? run?.agent : connection.agent))
+	const answeringAgent = agent?.name ?? 'AI 助手'
 	const question = inputs[id] ?? ''
 	const count = Array.from(question).length
 	useEffect(() => { onFocusChange?.(size.focused) }, [size.focused, onFocusChange])
@@ -76,8 +80,8 @@ export default function TranscriptChat({ onFocusChange }: { onFocusChange?: (foc
 	}
 
 	const placeholder = !ready ? '转录完成后，可围绕本文提问或总结'
-		: !configured ? '配置 Codex 后，即可与当前文稿对话'
-			: '针对这篇文稿提问，或让 Codex 帮你总结…'
+		: !configured ? '配置 AI 助手后，即可与当前文稿对话'
+			: '针对这篇文稿提问，或总结全文…'
 	function dockToBottom() {
 		size.restore()
 		setExpanded((all) => ({ ...all, [id]: false }))
@@ -107,7 +111,7 @@ export default function TranscriptChat({ onFocusChange }: { onFocusChange?: (foc
 			<div className="mx-auto flex w-full max-w-[1040px] shrink-0 items-center gap-2 px-5 pt-1 pb-2">
 				<MessageSquare className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
 				<span className="text-xs font-medium">与文稿对话</span>
-				<span className="rounded-full bg-muted/60 px-2 py-0.5 text-[10px] text-muted-foreground">Codex</span>
+				{(pending || configured) && agent && <span className="shrink-0 rounded-full bg-muted/60 px-2 py-0.5 text-[10px] text-muted-foreground">{agent.name}</span>}
 				<span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground" title={job.name}>{job.name.replace(/^(?:Url|File|Record)-/u, '')}</span>
 				<Button type="button" variant="ghost" size="sm" className="h-6 gap-1 rounded-full px-2 text-[11px]"
 					aria-label={open ? '收起文稿对话' : '展开文稿对话'} aria-expanded={open} aria-controls="transcript-chat-messages"
@@ -132,7 +136,7 @@ export default function TranscriptChat({ onFocusChange }: { onFocusChange?: (foc
 						<p className="ms-auto w-fit max-w-[90%] select-text break-words whitespace-pre-wrap rounded-2xl bg-muted/65 px-3.5 py-2">{run.question}</p>
 						{run.pending && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
 							<Spinner className="h-3 w-3" />
-							{run.progress && run.progress.total > 1 ? `正在阅读文稿 · ${run.progress.done} / ${run.progress.total}` : run.draft ? 'Codex 正在回答…' : 'Codex 正在阅读文稿…'}
+							{run.progress && run.progress.total > 1 ? `${answeringAgent} 正在阅读文稿 · ${run.progress.done} / ${run.progress.total}` : `${answeringAgent} ${run.draft ? '正在回答…' : '正在阅读文稿…'}`}
 						</p>}
 						{run.pending && run.draft && <div className="prose prose-sm prose-neutral max-w-none select-text break-words dark:prose-invert"><Markdown components={CHAT_MARKDOWN}>{run.draft}</Markdown></div>}
 						{run.error && <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
@@ -165,10 +169,10 @@ export default function TranscriptChat({ onFocusChange }: { onFocusChange?: (foc
 					{ready && configured ? <>{SHORTCUTS.map((shortcut) => <Button key={shortcut.label} type="button" variant="ghost" size="sm" className="h-6 gap-1 rounded-full px-2 text-[11px] text-muted-foreground" disabled={pending}
 						onClick={() => void send(shortcut.question)}><Sparkles className="h-3 w-3" aria-hidden />{shortcut.label}</Button>)}
 						<span className="ms-auto text-[10px] text-muted-foreground">仅基于当前文稿 · Enter 发送，Shift+Enter 换行</span></>
-						: <><span className="text-[11px] text-muted-foreground">{!ready ? '等待转录完成后开始对话。' : '需要先配置 Sonatario 专用 Codex。'}</span>
-							{!configured && <Button type="button" variant="link" size="sm" className="h-6 px-1 text-xs" onClick={() => openSettingsSection('ai')}>配置 Codex</Button>}</>}
+						: <><span className="text-[11px] text-muted-foreground">{!ready ? '等待转录完成后开始对话。' : '请先选择并配置默认 Agent。'}</span>
+							{!configured && <Button type="button" variant="link" size="sm" className="h-6 px-1 text-xs" onClick={() => openSettingsSection('ai')}>配置 AI 助手</Button>}</>}
 					{count > CHAT_QUESTION_LIMIT && <span role="alert" className="w-full text-xs text-destructive">问题不能超过 {CHAT_QUESTION_LIMIT} 字，请缩短后发送。</span>}
-					{pending && !open && <span role="status" className="text-xs text-muted-foreground">Codex 正在回答，可展开查看。</span>}
+					{pending && !open && <span role="status" className="text-xs text-muted-foreground">{answeringAgent} 正在回答，可展开查看。</span>}
 				</div>
 			</form>
 		</section>

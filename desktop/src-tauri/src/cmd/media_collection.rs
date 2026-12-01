@@ -1,10 +1,10 @@
 //! Read-only, bounded Bilibili collection expansion using the app-owned yt-dlp.
 use super::{
     media_auth::download_cookies,
-    media_download::{cancelled, configure_download_proxy, downloader_name, kill_process, process_command, RequestGuard},
+    media_download::{cancelled, configure_download_proxy, kill_process, process_command, RequestGuard},
     media_failure::DownloadFailure,
     media_input::{parse_media_url, prepare_media_source},
-    media_proxy,
+    media_proxy, ytdlp::resolve_media_downloader,
 };
 use eyre::{bail, ContextCompat, Result};
 use reqwest::{header, Client};
@@ -15,7 +15,7 @@ use std::{
     sync::atomic::Ordering,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use url::Url;
 
@@ -525,15 +525,8 @@ pub async fn resolve_media_collection(
         _ = cancelled(&request.flag) => bail!("合集解析已取消"),
         _ = tokio::time::sleep(TIMEOUT) => bail!("合集解析超时，请检查网络或稍后重试"),
     }
-    let executable = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|_| eyre::eyre!("无法获取下载器目录"))?
-        .join(downloader_name());
-    if !executable.is_file() {
-        bail!("媒体下载器尚未安装，请先安装 yt-dlp 后重试")
-    }
-    #[cfg(unix)]
+    let executable = resolve_media_downloader(&app)?;
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         use std::os::unix::fs::PermissionsExt;
         tokio::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))

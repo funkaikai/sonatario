@@ -48,4 +48,19 @@ describe('favorites inbox', () => {
 		render(<FavoritesDialog />)
 		expect(screen.getAllByRole('checkbox').every((box) => (box as HTMLInputElement).disabled)).toBe(true)
 	})
+	it('keeps Douyin favorites visible and syncable while only submitting supported sources', async () => {
+		favorites.catalog.sources = [{ ...source, items: source.items.slice(0, 1) }, { ...source, id: 'douyin', platform: 'douyin',
+			items: [{ ...source.items[0], title: '抖音视频', url: 'https://www.douyin.com/video/123' }] }]
+		render(<FavoritesDialog />)
+		expect(screen.getByText('暂不支持转录')).toBeTruthy()
+		fireEvent.click(screen.getByRole('button', { name: '同步收藏' }))
+		expect(favorites.sync).toHaveBeenCalledWith(undefined)
+		const [youtube, douyin] = screen.getAllByRole('checkbox')
+		fireEvent.click(douyin)
+		expect((screen.getByRole('button', { name: '转录 0 条' }) as HTMLButtonElement).disabled).toBe(true)
+		fireEvent.click(youtube)
+		fireEvent.click(screen.getByRole('button', { name: '转录 1 条' }))
+		await waitFor(() => expect(session.composer.submitFavorites).toHaveBeenCalledOnce())
+		expect(favorites.setStates).toHaveBeenCalledExactlyOnceWith('source', ['0'], 'submitted')
+	})
 })

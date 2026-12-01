@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BilibiliAuthStatus } from '~/lib/media-auth'
 import { MediaAuthSection } from './media-auth'
 
-const api = vi.hoisted(() => ({ status: vi.fn(), import: vi.fn(), clear: vi.fn(), start: vi.fn(), poll: vi.fn(), cancel: vi.fn() }))
+const api = vi.hoisted(() => ({ status: vi.fn(), import: vi.fn(), clear: vi.fn(), start: vi.fn(), poll: vi.fn(), cancel: vi.fn(), notifyFavoritesChanged: vi.fn() }))
+vi.mock('~/lib/favorites', () => ({ notifyFavoritesChanged: api.notifyFavoritesChanged }))
 vi.mock('~/lib/media-auth', () => ({
 	bilibiliAuthStatus: api.status, importBilibiliCookies: api.import, clearBilibiliAuth: api.clear,
 	startBilibiliQrLogin: api.start, pollBilibiliQrLogin: api.poll, cancelBilibiliQrLogin: api.cancel,
@@ -43,10 +44,12 @@ describe('Bilibili session settings', () => {
 	it('keeps the native picker as a fallback and makes local persistence visible', async () => {
 		await open()
 		expect(screen.getByText('未登录')).toBeTruthy()
+		expect(api.notifyFavoritesChanged).not.toHaveBeenCalled()
 		expect(screen.getByRole('button', { name: '扫码登录' })).toBeTruthy()
 		fireEvent.click(screen.getByRole('button', { name: '导入登录态' }))
 		expect(await screen.findByText('已导入（尚未验证）')).toBeTruthy()
 		expect(api.import).toHaveBeenCalledExactlyOnceWith()
+		expect(api.notifyFavoritesChanged).toHaveBeenCalledOnce()
 		expect(screen.getByRole('button', { name: '替换登录态' })).toBeTruthy()
 		expect(screen.getByText(/重启后可继续使用/)).toBeTruthy()
 		expect(screen.getByText(/平台仍可能拒绝访问/)).toBeTruthy()
@@ -57,7 +60,9 @@ describe('Bilibili session settings', () => {
 		api.import.mockResolvedValue(null)
 		render(<MediaAuthSection />)
 		fireEvent.click(await screen.findByRole('button', { name: '替换登录态' }))
-		await waitFor(() => expect(api.import).toHaveBeenCalledOnce())
+		await waitFor(() => expect(screen.getByRole('button', { name: '替换登录态' }).hasAttribute('disabled')).toBe(false))
+		expect(api.import).toHaveBeenCalledOnce()
+		expect(api.notifyFavoritesChanged).not.toHaveBeenCalled()
 		expect(screen.getByText('已导入（尚未验证）')).toBeTruthy()
 		expect(screen.queryByRole('alert')).toBeNull()
 	})
@@ -81,6 +86,7 @@ describe('Bilibili session settings', () => {
 		fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
 		expect(await screen.findByText('未登录')).toBeTruthy()
 		expect(api.clear).toHaveBeenCalledExactlyOnceWith()
+		expect(api.notifyFavoritesChanged).toHaveBeenCalledTimes(2)
 		expect(screen.queryByRole('button', { name: '退出登录' })).toBeNull()
 	})
 
@@ -92,6 +98,7 @@ describe('Bilibili session settings', () => {
 		if (operation === 'clear') fireEvent.click(await screen.findByRole('button', { name: '退出登录' }))
 		expect(await screen.findByRole('alert')).toBeTruthy()
 		expect(screen.getByRole('alert').textContent).not.toMatch(/secret|SESSDATA|private|https:/)
+		expect(api.notifyFavoritesChanged).not.toHaveBeenCalled()
 		if (operation === 'status') fireEvent.click(screen.getByRole('button', { name: '刷新状态' }))
 		if (operation === 'import') fireEvent.click(screen.getByRole('button', { name: '替换登录态' }))
 		if (operation === 'clear') fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
@@ -124,6 +131,7 @@ describe('Bilibili session settings', () => {
 		unmount()
 		await act(async () => completion === 'resolve' ? pending.resolve({ state: 'ready' }) : pending.reject(new Error('secret')))
 		expect(screen.queryByRole('alert')).toBeNull()
+		expect(api.notifyFavoritesChanged).toHaveBeenCalledTimes(completion === 'resolve' ? 1 : 0)
 	})
 
 	it('ignores stale status responses during Strict Mode remount', async () => {
@@ -176,6 +184,7 @@ describe('Bilibili session settings', () => {
 		expect(api.status).toHaveBeenCalledOnce()
 		await act(async () => vi.advanceTimersByTimeAsync(2000))
 		expect(screen.getByText('登录成功')).toBeTruthy()
+		expect(api.notifyFavoritesChanged).toHaveBeenCalledOnce()
 		fireEvent.click(screen.getByRole('button', { name: '完成' }))
 		await act(async () => {})
 		expect(screen.getByText('已登录：扫码账号')).toBeTruthy()

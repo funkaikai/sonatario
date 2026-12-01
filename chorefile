@@ -43,6 +43,10 @@ task server-build target=$TRIPLE {
 
 # Fetch the vibe-server and ffmpeg sidecars for this machine.
 task setup target=$TRIPLE {
+    if $1 contains apple-darwin {
+        uv run scripts/prepare_macos_media.py
+        uv run scripts/prepare_dsh.py --target $1
+    }
     if $1 == aarch64-apple-darwin && !exists $bin/qwen-asr-$1 {
         qwen-setup
     }

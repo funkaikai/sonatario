@@ -2,12 +2,13 @@ use super::{
     platforms::{self, Http, MAX_ITEMS},
     types::{Folder, Item, Platform, Session},
 };
-use crate::cmd::media_download::{configure_download_proxy, downloader_name, kill_process, process_command};
+use crate::cmd::media_download::{configure_download_proxy, kill_process, process_command};
+use crate::cmd::ytdlp::resolve_media_downloader;
 use eyre::{bail, eyre, Result};
 use reqwest::Method;
 use serde::Deserialize;
 use std::{collections::HashSet, io::Write, time::Duration};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use url::Url;
 
@@ -82,14 +83,7 @@ async fn extract(app: &AppHandle, session: &Session, url: &str) -> Result<Playli
         }
     }
     check_session(app, session).await?;
-    let executable = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|_| eyre!("无法获取媒体下载器目录"))?
-        .join(downloader_name());
-    if !executable.is_file() {
-        bail!("媒体下载器尚未安装，请先安装 yt-dlp 后读取 YouTube 收藏")
-    }
+    let executable = resolve_media_downloader(app)?;
     let mut cookie_file = tempfile::Builder::new()
         .prefix("sonatario-youtube-favorites-")
         .suffix(".txt")
