@@ -1,0 +1,19 @@
+LICENSE
+  s_48cef2143d2fac::t_2d552e1b5267a3 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "01dd226b7745dce98588d83772cc0e2bc39606d5",
+  "prompts": {},
+  "sessions": {
+    "s_48cef2143d2fac": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235a1-938f-7b31-8efd-e1bcdab3caf2",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
