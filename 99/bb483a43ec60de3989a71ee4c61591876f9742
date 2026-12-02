@@ -1,0 +1,19 @@
+README.md
+  s_48cef2143d2fac::t_014fb7430425ac 5,7,11-23,33,36,42-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "99bb483a43ec60de3989a71ee4c61591876f9742",
+  "prompts": {},
+  "sessions": {
+    "s_48cef2143d2fac": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235a1-938f-7b31-8efd-e1bcdab3caf2",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
