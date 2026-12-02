@@ -1,207 +1,85 @@
-# Building
+# 构建 Sonatario
 
-### Prerequisites
+当前桌面 Beta 的交付范围是 **macOS 13.3+、Apple Silicon**。仓库保留 Windows、Linux 和其他引擎的构建配置，不能据此视为这些目标已经完成 Sonatario 产品验收。
 
-[pnpm](https://pnpm.io/) | [uv](https://docs.astral.sh/uv/) | [Cargo](https://www.rust-lang.org/tools/install)
+## 开发环境
 
-Install [chore](https://getchore.github.io/chore/) to use the tasks in the root `chorefile` (run `chore list` to see them; it includes each area's `tasks.chorefile`):
+需要 Xcode Command Line Tools、Rust、Node.js、[pnpm](https://pnpm.io/)、[uv](https://docs.astral.sh/uv/) 和 [chore >= 1.6.0](https://getchore.github.io/chore/)。JavaScript 依赖只使用 pnpm，Python 脚本使用 `uv run`。
 
-```console
-# macOS / Linux
-curl -fsSL https://getchore.github.io/chore/install.sh | sh
-# Windows
-irm https://getchore.github.io/chore/install.ps1 | iex
-```
+在仓库根目录运行 `chore list` 查看任务；子目录任务由根 `chorefile` 引用的 `.chore` 文件提供。
 
-**Linux**:
+## 启动与构建
 
-```console
-chore linux-deps
-```
+首次准备依赖：
 
-That is the apt list from [tauri/prerequisites/#setting-up-linux](https://v2.tauri.app/start/prerequisites/#linux)
-plus what Vibe adds — alsa, xdo and the appindicator bindings. The release
-workflow runs the same task, so the packages CI has are the packages you get.
-
-**macOS**:
-
-Make sure to install XCode from the AppStore and open it once so it will download essential macOS libraries.
-
-## Build
-
-```console
-chore dev      # fetch the sidecars, then run the app
-chore build    # fetch the sidecars, then build for production
-```
-
-Both start with `chore setup`, which downloads the sidecars from the server
-release pinned by `.server-version` into `desktop/src-tauri/binaries/`. The same steps by hand:
-
-```console
+```sh
 chore setup
-cd desktop
-pnpm install
-pnpm exec tauri dev    # or: pnpm exec tauri build
+pnpm --dir desktop install --frozen-lockfile
 ```
 
-`chore setup` takes a target triple for cross-compiles — `chore setup
-x86_64-pc-windows-msvc` — which is how the release workflow uses it. Without one
-it fetches for this machine.
+`chore setup` 准备平台所需的 sidecar。在 macOS 上还会准备固定版本的媒体下载工具、DeepSeek Harness 和本地 Qwen 引擎。目前 `vibe-server` 的预编译产物仍来自上游固定版本，版本由 `.server-version` 指定；这是实际引擎依赖，不是 Sonatario 的应用更新源。
 
-On macOS, `chore upgrade` builds the app, replaces `/Applications/vibe.app` and
-relaunches it.
-
-## Build the server locally (dev)
-
-The engine lives in `server/` and ships as the `vibe-server` sidecar. To run the
-app against a build of the tree instead of the pinned release:
-
-```console
-chore setup            # ffmpeg and the released server, once
-chore server-build     # fetch the ggml libraries, build server/, stage it as the sidecar
+```sh
+chore dev       # 准备 sidecar 后启动桌面开发模式
+chore dev-web   # 仅启动使用 Tauri mock 的前端页面
 ```
 
-`server-build` puts `vibe-server-<triple>` where `setup` put the release, so
-`tauri dev` and `tauri build` pick it up unchanged. See `server/docs/BUILDING.md`
-for the engine on its own.
+构建 macOS 应用：
 
-## Test
-
-```console
-chore test     # frontend tests (vitest)
+```sh
+pnpm --dir desktop exec tauri build --bundles app
 ```
 
-Rust tests:
+产物为 `target/release/bundle/macos/Sonatario.app`。本地签名、Beta 所需 FFmpeg / FFprobe 准备及 `tauri.beta.conf.json` 用法见 [Qwen 构建说明](../QWEN.md)。**`chore upgrade` 已禁用，不会自动安装、替换或重启任何应用。**
 
-```console
-export RUST_LOG=trace
-cargo test -- --nocapture
+安装包使用明确的资源白名单；不得包含 Whisper、Qwen、VAD 或说话人分离等模型权重。模型应由用户在运行时下载或选择，并在应用包外保存。
+
+## 使用本仓库的引擎改动
+
+默认构建使用固定的预编译 `vibe-server`。若要验证 `server/` 的本地修改：
+
+```sh
+chore setup
+chore server-build
 ```
 
-# Lint
+`server-build` 将当前源码构建为 `vibe-server-<target-triple>` 并放入 sidecar 目录，供桌面构建使用。仅发布本仓库的 server tag 或修改 `.server-version` 不会自动改变 `chore setup` 的下载仓库；变更引擎分发来源需要单独验证。引擎开发详见 [server 构建说明](../server/docs/BUILDING.md)。
 
-```console
-chore ci           # everything below, in one go
-chore lint         # eslint, then cargo fmt and clippy with CI's flags
-chore format       # prettier and cargo fmt, in place
-chore check-types  # tsc over desktop and website
-chore check-i18n   # translation coverage against en-US
+## 验证
+
+按改动范围选择现有检查：
+
+```sh
+chore test          # 桌面前端 Vitest
+cargo test -p vibe  # 桌面 Rust 测试，crate 名为兼容构建保留
+chore check-types  # 桌面和网站 TypeScript
+chore check-i18n   # 翻译覆盖
+chore lint         # ESLint、cargo fmt、clippy
 ```
 
-# Create new release
+`chore ci` 汇总 lint、类型、翻译与前端测试。`chore format` 会修改工作区文件，使用前先检查本地改动。计划验证脚本位于 `plans/<name>/`，通过 `uv run` 单独运行。
 
-1. Increment version in `tauri.conf.json` and commit
-2. Run the Release workflow from GitHub Actions (workflow_dispatch)
+## 网站
 
-It will create releases for `Windows`, `Linux`, and `macOS`
-
-Along with `latest.json` file (used for auto updater).
-
-When `Release` action finishes, it will run `Deploy landing` action
-
-and update downloads links in landing page.
-
-# Landing
-
-## Compress images
-
-```console
-pnpx tinypng-go static/*.png
+```sh
+chore website
+chore website-build
 ```
 
-## Convert markdown to PDF
+静态产物位于 `website/dist`。GitHub Actions 的 `Deploy Website` 工作流仅在仓库启用 Pages 时部署；构建成功不代表线上网站已更新。其他托管平台需按实际发布方式核验，见 [品牌与发布记录](SONATARIO_RELEASE.md)。
 
-```console
-go install github.com/mandolyte/mdtopdf/cmd/md2pdf@latest
-md2pdf -i website/public/privacy_policy.md -o website/public/privacy_policy.pdf
-```
+## 发布与签名
 
-## Normalize wav file for tests
+在 [funkaikai/sonatario](https://github.com/funkaikai/sonatario) 中确认目标版本、平台、产物和发布范围，再使用本仓库的发布流程。`Release` 工作流读取 `desktop/src-tauri/tauri.conf.json` 的版本，并通过 `release-notes` 输入指定 `docs/releases/` 下已提交的 Markdown 说明。发布正文链接到本次构建提交中的该文件，避免引用上游或漂移到其他版本的说明。
 
-```console
-ffmpeg -i file.wav -ar 16000 -ac 1 -c:a pcm_s16le normal.wav
-```
+当前已发布的 `sonatario-v3.2.2-beta.1` 提供 `Sonatario-3.2.2-beta.1-arm64.zip`、`SHA256SUMS` 和 FFmpeg 源码归档。验收时以目标 Release 的实际资产为准；不要假定存在旧版 `vibe_*.app.tar.gz` 或 updater 归档。
 
-## Edit PR before merge
+macOS 和 Windows 签名是工作流的可选输入，所需证书、账号和签名服务均由本项目维护者配置。只有实际签名、公证及产物校验通过后，才能在发布说明中声明已完成；临时签名不等于 Developer ID 公证。参考 [macOS 签名说明](code-signing/MACOS.md)和 [Windows YubiKey 签名说明](code-signing/WINDOWS_YUBIKEY.md)，不要沿用上游账号或签名服务配置。
 
-1. Install [gh cli](https://cli.github.com/)
+当前应用的 updater endpoints 为空，`createUpdaterArtifacts` 为 `false`；发布安装包不等于启用自动更新。Beta 范围见 [3.2.2 Beta 1 说明](releases/3.2.2-beta.1.md)。
 
-```console
-gh pr checkout <url>
-git push <fork url>
-```
+## 其他目标与统计
 
-## Update packages
+Linux 构建依赖可通过 `chore linux-deps` 安装；跨平台 `chore setup <target-triple>` 仅准备对应 sidecar，仍需目标平台工具链与引擎支持，不保证当前 Beta 可直接跨平台打包。
 
-```console
-pnpm install
-pnpx ncu -u
-cd src-tauri
-cargo install cargo-edit
-rm -rf ../Cargo.lock
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo upgrade
-# OR
-cargo +nightly -Zunstable-options update --breaking
-```
-
-## Clear Github actions cache
-
-```console
-gh cache delete -a
-```
-
-## Notes
-
-- Always update crates and lock in specific commit so it will be easy to revert!!
-- Don't upgrade important crates such as tauri as long as it stable and works and there's no real need!!
-
-## Windows Code Signing
-
-See [Windows Code Signing](https://gist.github.com/thewh1teagle/06022cf1ec17a62949377a17c1b590bd)
-
-Install Windows SDK:
-
-```console
-winget install -e --id Microsoft.WindowsSDK.10.0.26100
-```
-
-Generate a self-signed certificate (valid 10 years):
-
-```console
-openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 3650 -nodes -subj "/CN=Vibe" -addext "extendedKeyUsage=codeSigning"
-openssl pkcs12 -export -out cert.pfx -inkey key.pem -in cert.pem -password pass:YOUR_PASSWORD
-base64 -i cert.pfx
-```
-
-Copy the base64 output and update GitHub secrets:
-
-- `WINDOWS_CERTIFICATE` — the base64 output
-- `WINDOWS_CERTIFICATE_PASSWORD` — the password used above
-
-Then delete the local files:
-
-```console
-rm key.pem cert.pem cert.pfx
-```
-
-## Analytics (Optional)
-
-Vibe uses [Aptabase](https://aptabase.com/) for analytics. Not required for development. To enable, set these env vars at build time:
-
-```console
-export APTABASE_APP_KEY="A-..."
-export APTABASE_BASE_URL="https://..."
-```
-
-## Gotchas
-
-## Build faster in dev mode (useful in Windows)
-
-```console
-rustup nightly install
-rustup component add rustc-codegen-cranelift-preview --toolchain nightly
-# Unix
-CARGO_PROFILE_DEV_CODEGEN_BACKEND="cranelift" cargo +nightly build -Zcodegen-backend
-# Powershell
-$env:CARGO_PROFILE_DEV_CODEGEN_BACKEND="cranelift" ; cargo +nightly build -Zcodegen-backend
-```
+应用保留可选 Aptabase 统计支持。只有显式配置构建环境的 `APTABASE_APP_KEY`、`APTABASE_BASE_URL` 并符合用户统计开关时，才会使用相应服务。开发与本地转录不要求统计服务，数据范围见 [隐私说明](PRIVACY.md)。

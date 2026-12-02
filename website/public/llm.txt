@@ -1,7 +1,11 @@
 # Sonatario
 
-面向 macOS 13.3+ Apple Silicon 的本地优先音视频转录工作台。
-支持本地文件、文件夹和媒体链接输入；Qwen/Whisper 等本地模型与四家云端语音识别；可选 CLI 校对与摘要、专用 Codex 文稿问答；重点标记、九种格式导出与平台草稿转发。
-本地模型识别可离线，云端识别与 CLI 文本处理可能向外部服务发送对应内容。
-当前提供本地开发构建，尚未公开发布安装包。
-源码与文档：https://github.com/funkaikai/vibe/tree/fork/macos-baseline
+面向 macOS 13.3+ Apple Silicon 的音视频转录应用：免费本地 STT，内置 DeepSeek Harness 整理原文。
+Qwen3-ASR、Whisper 等模型在 Mac 上识别，无需语音识别 API Key，不按转录时长或次数收费；模型权重另行下载或选择，准备好后可离线转录本地文件。
+安装包自带 DeepSeek Harness（DSH）。配置自己的 DeepSeek API Key 后，Agent 基于转录文字校对错字、补充标点、调整断句与分段，生成阅读稿；原始转录独立保留。DSH 会将相关文本与上下文发送到远端 DeepSeek 服务，按服务用量计费；校对不会回听音频。
+校对、摘要和文稿问答共用所选 AI 助手，可选 DSH、Claude Code、Codex、Gemini CLI 或 OpenCode。还支持个人笔记、关联待办、字幕优先、图文笔记、文稿导出和平台草稿转发。云端语音识别可选百炼、豆包、腾讯云、讯飞，需自备凭据，音轨会发送给所选服务。
+当前版本为 3.2.2 Beta 1，面向 Apple 芯片 Mac，临时签名、尚未 Apple 公证，不提供自动更新。抖音链接转录暂停，可导入已保存的本地音视频。
+源码：https://github.com/funkaikai/sonatario
+Beta 下载：https://github.com/funkaikai/sonatario/releases/tag/sonatario-v3.2.2-beta.1
+使用文档：https://github.com/funkaikai/sonatario/blob/main/HOMEPAGE.md
+Beta 说明：https://github.com/funkaikai/sonatario/blob/main/docs/releases/3.2.2-beta.1.md

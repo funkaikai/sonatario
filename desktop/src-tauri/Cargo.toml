@@ -2,9 +2,9 @@
 name = "vibe"
 version = "0.0.6"
 description = "Sonatario"
-authors = ["@thewh1teagle"]
+authors = ["funkaikai", "Sonatario contributors", "@thewh1teagle"]
 license = "MIT"
-repository = "https://github.com/thewh1teagle/vibe"
+repository = "https://github.com/funkaikai/sonatario"
 edition = "2021"
 
 [build-dependencies]

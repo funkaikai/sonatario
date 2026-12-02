@@ -21,9 +21,8 @@ import {
 	ShieldCheck,
 	Sparkles,
 } from 'lucide-react'
+import { product } from '~/lib/product'
 import '../product-sections.css'
-
-const repository = 'https://github.com/funkaikai/vibe/tree/fork/macos-baseline'
 
 const sources = [
 	{ id: 'files', icon: FolderOpen, title: '手边的文件，直接放进来', description: '音频、视频，或整个文件夹。拖入后继续添加，准备好了再一起提交。' },
@@ -219,14 +218,14 @@ function EngineSection() {
 			<div className="ps-section-heading ps-centered">
 				<p className="ps-eyebrow">你的内容，你的识别方式</p>
 				<h2 id="ps-engine-title">
-					本地的安心，
+					免费本地识别，
 					<br className="ps-mobile-break" />
 					云端的选择。
 				</h2>
 				<p>
-					按内容和使用习惯选择引擎。
+					Qwen、Whisper 在 Mac 上运行，无需语音识别 API Key。
 					<br />
-					同一个工作台，承接两种识别方式。
+					需要云端识别时，再连接自己的服务。
 				</p>
 			</div>
 			<div className="ps-segment-wrap">
@@ -269,13 +268,13 @@ function EngineSection() {
 				<div className="ps-engine-copy" key={engine} aria-live="polite">
 					{engine === 'local' ? (
 						<>
-							<span className="ps-label">本地语音识别</span>
+							<span className="ps-label">免费本地 STT</span>
 							<h3>
 								声音留在 Mac，
 								<br />
 								文字就在眼前。
 							</h3>
-							<p>模型下载完成后，本地音视频识别可以离线进行。日常访谈、课程和个人录音，在自己的设备上处理。</p>
+							<p>本地语音识别不按时长或次数收费。下载或选择模型后，可离线转录本地音视频，识别过程不上传音频。</p>
 							<ul className="ps-check-list">
 								<li>
 									<Check size={17} />
@@ -337,22 +336,22 @@ function ReadingSection() {
 	return (
 		<section id="reading" className="ps-section ps-reading-section" aria-labelledby="ps-reading-title">
 			<div className="ps-reading-copy">
-				<p className="ps-eyebrow">让文字真正好读、好用</p>
+				<p className="ps-eyebrow">安装包内置 DeepSeek Harness</p>
 				<h2 id="ps-reading-title">
-					转成文字之后，
+					原文交给 Agent，
 					<br />
-					还有更多可能。
+					整理成阅读稿。
 				</h2>
 				<p className="ps-lead">
 					原文用来核对，阅读稿用来理解。
 					<br />
-					让一段声音，变成可以反复使用的内容。
+					自备 DeepSeek API Key，无需另装 Agent CLI。
 				</p>
 				<div className="ps-reading-point">
 					<BookOpen size={21} />
 					<div>
 						<h3>整理过的文字，读起来更顺</h3>
-						<p>配置默认 CLI 助手后，自动轻度校对、断句分段。原始转录始终独立保留，方便播放核对。</p>
+						<p>启用 DSH 后，新转录自动按上下文校对明确错字、补充标点、调整断句与分段。原始转录独立保留，方便播放核对。</p>
 					</div>
 				</div>
 				<div className="ps-reading-point">
@@ -366,7 +365,7 @@ function ReadingSection() {
 					<MessageCircle size={21} />
 					<div>
 						<h3>围绕这篇文稿，继续追问</h3>
-						<p>请它提炼观点、归纳问题，或解释某个细节。文稿对话需配置 Sonatario 专用 Codex。</p>
+						<p>请它提炼观点、归纳问题，或解释某个细节。校对、摘要和文稿问答共用所选 AI 助手，回答还可收录进笔记。</p>
 					</div>
 				</div>
 			</div>
@@ -426,14 +425,14 @@ function ReadingSection() {
 						<span>
 							<MessageCircle size={15} /> 文稿对话示意
 						</span>
-						<span>Codex</span>
+						<span>DeepSeek Harness</span>
 					</div>
 					<p>这段访谈的核心观点是什么？</p>
 					<blockquote>让工具承担记录，把注意力留给对话，再通过回顾和标记形成自己的理解。</blockquote>
 				</div>
 			</div>
 			<p className="ps-footnote ps-reading-footnote">
-				AI 校对、摘要与问答可能使用 CLI 对应的远端模型服务；未配置 CLI 时，基础转录仍可使用。生成内容请结合原文核对。
+				DSH 将相应文字与上下文发送到远端 DeepSeek 服务，按服务用量计费。校对只基于文字，不会回听音频；未配置助手时仍可免费本地转录。
 			</p>
 		</section>
 	)
@@ -507,8 +506,8 @@ const privacyRoutes = [
 	{
 		icon: Sparkles,
 		name: 'AI 文本处理',
-		destination: '所选 CLI 对应的服务',
-		description: '启用校对、摘要或问答时，相应文本和上下文交给 CLI。它可能使用远端模型，本机启动 CLI 不等于离线推理。',
+		destination: '所选助手的模型服务',
+		description: '启用校对、摘要或问答时，相应文本和上下文交给所选助手。内置 DSH 调用远端 DeepSeek 服务，需自备 API Key，并按服务用量计费。',
 	},
 ]
 
@@ -561,10 +560,10 @@ const faqs = [
 		question: '现在可以在哪些设备上使用？',
 		answer: (
 			<>
-				当前产品面向 macOS Apple Silicon，最低系统版本为 macOS 13.3。目前提供本地开发构建，尚未完成 Developer ID
-				签名和公证，也未建立公开安装包与自动更新渠道。可先查看<Link to="/docs">开始使用</Link>与
-				<a href={repository} target="_blank" rel="noreferrer">
-					项目源码
+				3.2.2 Beta 1 面向 Apple 芯片 Mac，要求 macOS 13.3+。安装包采用临时签名，尚未 Apple 公证，不提供自动更新。 可先查看
+				<Link to="/docs">开始使用</Link>与
+				<a href={product.doc('docs/releases/3.2.2-beta.1.md')} target="_blank" rel="noreferrer">
+					Beta 说明
 				</a>
 				。其他平台暂不作为当前交付目标。
 			</>
@@ -574,8 +573,8 @@ const faqs = [
 		question: '不配置 AI 助手，也能转录吗？',
 		answer: (
 			<>
-				可以。本地文件、录音和有效音视频链接的基础转录不依赖 CLI Agent。准备好本地模型，或配置可用的云识别服务，就能开始。默认 CLI
-				用于校对阅读稿、摘要等增强能力；文稿对话另外需要配置 Sonatario 专用 Codex。
+				可以。本地文件、录音和有效音视频链接的基础转录不依赖 AI 助手。准备好本地模型即可免费转录。内置 DSH 用于可选的阅读稿整理、摘要和问答，填写自己的
+				DeepSeek API Key 后启用；也支持 Claude Code、Codex、Gemini CLI 或 OpenCode。
 			</>
 		),
 	},
@@ -583,7 +582,8 @@ const faqs = [
 		question: '本地识别和云端识别，应该怎么选？',
 		answer: (
 			<>
-				希望在设备上处理音频，可以选择本地模型，首次下载后可离线识别本地文件。希望使用云服务，则需自行开通百炼、豆包、腾讯云或讯飞并填写个人凭据，部分服务还需私有对象存储。云服务按厂商规则计费；使用云识别时，音轨会上传到对应服务。
+				本地识别无需语音 API
+				Key，不按时长或次数收费，模型准备好后可离线识别本地文件。云端识别需自行开通百炼、豆包、腾讯云或讯飞并填写凭据，部分服务还需私有对象存储。云服务按厂商规则计费，音轨会上传到对应服务。
 			</>
 		),
 	},
@@ -592,7 +592,7 @@ const faqs = [
 		answer: (
 			<>
 				应用可处理音视频直链和部分平台链接，也提供 B
-				站合集与系列清单选择。能否下载取决于内容是否公开、网络环境、登录态和平台限制，不能保证每个链接都成功。已拥有本地音视频文件时，也可以直接导入转录。
+				站合集与系列清单选择。能否下载取决于内容权限、网络、登录态和平台限制。抖音链接转录在本版暂停，已保存的本地音视频可直接导入。
 			</>
 		),
 	},

@@ -1,17 +1,15 @@
 name: Feature request
-description: Suggest an idea for this project
+description: Suggest an improvement for Sonatario
 title: '[Title here. keep it short]'
 labels: ['feature']
-assignees:
-    - thewh1teagle
 body:
     - type: markdown
       attributes:
           value: |
-              💚💜 Thank you for interest. ❤️💛
-              *Please prioritize checking existing issues first*. [features](https://github.com/thewh1teagle/vibe/issues?q=is:issue+label:feature+)
-              I will repay with higher-quality code.
-              
+              Thank you for helping improve Sonatario.
+              Read the [feedback guide](https://github.com/funkaikai/sonatario/blob/main/docs/FEEDBACK.md) and [current feature overview](https://github.com/funkaikai/sonatario/blob/main/docs/FEATURE_MAP.md) first.
+              Describe your use case, the current limitation, and the result you would like to see.
+
     - type: textarea
       id: describe-the-feature
       attributes:

@@ -3,6 +3,10 @@ name: Release
 on:
     workflow_dispatch:
         inputs:
+            release-notes:
+                description: 'Committed Sonatario release notes under docs/releases/ (Markdown path)'
+                type: string
+                required: true
             sign-windows:
                 description: 'Sign Windows binaries via remote YubiKey'
                 type: boolean
@@ -21,21 +25,21 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - platform: "macos-latest"
-                      args: "--target aarch64-apple-darwin"
-                      target_triple: "aarch64-apple-darwin"
-                    - platform: "macos-latest"
-                      args: "--target x86_64-apple-darwin"
-                      target_triple: "x86_64-apple-darwin"
-                    - platform: "ubuntu-22.04"
-                      args: "--target x86_64-unknown-linux-gnu"
-                      target_triple: "x86_64-unknown-linux-gnu"
-                    - platform: "ubuntu-22.04-arm"
-                      args: "--target aarch64-unknown-linux-gnu"
-                      target_triple: "aarch64-unknown-linux-gnu"
-                    - platform: "windows-latest"
-                      args: "--target x86_64-pc-windows-msvc"
-                      target_triple: "x86_64-pc-windows-msvc"
+                    - platform: 'macos-latest'
+                      args: '--target aarch64-apple-darwin'
+                      target_triple: 'aarch64-apple-darwin'
+                    - platform: 'macos-latest'
+                      args: '--target x86_64-apple-darwin'
+                      target_triple: 'x86_64-apple-darwin'
+                    - platform: 'ubuntu-22.04'
+                      args: '--target x86_64-unknown-linux-gnu'
+                      target_triple: 'x86_64-unknown-linux-gnu'
+                    - platform: 'ubuntu-22.04-arm'
+                      args: '--target aarch64-unknown-linux-gnu'
+                      target_triple: 'aarch64-unknown-linux-gnu'
+                    - platform: 'windows-latest'
+                      args: '--target x86_64-pc-windows-msvc'
+                      target_triple: 'x86_64-pc-windows-msvc'
 
         runs-on: ${{ matrix.platform }}
         steps:
@@ -79,10 +83,27 @@ jobs:
               run: chore linux-deps
 
             - name: Require release notes for this version
+              id: notes
               shell: bash
+              env:
+                  RELEASE_NOTES: ${{ inputs.release-notes }}
               run: |
-                  version=$(python3 -c 'import json; print(json.load(open("desktop/src-tauri/tauri.conf.json"))["version"])')
-                  test -f "i18n/changelog/$version.md" || { echo "::error::i18n/changelog/$version.md is missing; write the release notes before releasing"; exit 1; }
+                  python3 - <<'PY'
+                  import os
+                  import re
+                  import subprocess
+                  from pathlib import Path
+                  notes = os.environ['RELEASE_NOTES']
+                  if not re.fullmatch(r'docs/releases/[A-Za-z0-9][A-Za-z0-9._-]*\.md', notes):
+                      raise SystemExit('Release notes must be a Markdown file directly under docs/releases/')
+                  path = Path(notes)
+                  if path.is_symlink() or not path.is_file() or not path.read_text().strip():
+                      raise SystemExit('Release notes must be a nonempty regular file')
+                  subprocess.run(['git', 'ls-files', '--error-unmatch', '--', notes], check=True)
+                  url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/blob/{os.environ['GITHUB_SHA']}/{notes}"
+                  with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                      output.write(f'url={url}\n')
+                  PY
             - name: Fetch the sidecars for ${{ matrix.target_triple }}
               run: chore setup ${{ matrix.target_triple }}
 
@@ -112,9 +133,14 @@ jobs:
                   SIGN_TUNNEL_SECRET: ${{ secrets.SIGN_TUNNEL_SECRET }}
               with:
                   tagName: v__VERSION__ # the action automatically replaces __VERSION__ with the app version.
-                  releaseName: "v__VERSION__"
-                  releaseBody: "Release notes: https://thewh1teagle.github.io/vibe/changelog/__VERSION__\n\nSigned and notarized on macOS and Windows."
+                  releaseName: 'Sonatario v__VERSION__'
+                  releaseBody: |
+                      Sonatario release notes: ${{ steps.notes.outputs.url }}
+
+                      macOS signing and notarization requested: ${{ inputs.sign-macos }}.
+                      Windows signing requested: ${{ inputs.sign-windows }}.
+                      Check the completed build jobs and individual artifact signatures before distribution.
                   prerelease: true
                   args: ${{ matrix.args }} ${{ matrix.platform == 'windows-latest' && inputs.sign-windows && '--config src-tauri/tauri.windows.signing.conf.json' || '' }}
-                  projectPath: "./desktop"
+                  projectPath: './desktop'
                   tauriScript: pnpm exec tauri

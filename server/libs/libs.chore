@@ -172,6 +172,12 @@ task build-libs {
 
 # Build the ggml libraries and upload the archive to its GitHub release.
 task upload-libs {
+	# 发布到 Sonatario；GH_REPO 可显式覆盖，避免被 upstream remote 误导。
+	publish_repo=funkaikai/sonatario
+	if env GH_REPO { publish_repo=$(env GH_REPO) }
+	if "$publish_repo" == "" { fail "publish repository must not be empty" }
+	publish_repo=$(gh repo view "$publish_repo" --json nameWithOwner --jq .nameWithOwner)
+	if "$publish_repo" == "" { fail "could not resolve publish repository" }
 	platform=$(platform-id)
 	# The tag names the committed inputs, so an archive built from edited ones would
 	# be filed under a name that does not describe it.
@@ -179,13 +185,13 @@ task upload-libs {
 	tag=$(libs-tag)
 	id=$(libs-id)
 	# The same tag for another tree means libs/ changed without a revision bump.
-	existing=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .body")
+	existing=$(gh api "repos/$publish_repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .body")
 	if "$existing" != "" && !($existing contains "tree $id") { fail "release $tag exists for another libs/ tree; bump libs/revision" }
 	build-libs
 	archive=$ROOT/ggml-libs-$platform.tar.gz
-	try gh release create $tag --prerelease --title "ggml $version libraries r$revision" --notes "ggml $version, libs/ tree $id, revision $revision, built from vibe $(git -C $ROOT rev-parse --short=12 HEAD). Patches: $(find $ROOT/libs/patches *.patch)"
-	gh release upload $tag $archive --clobber
-	echo "uploaded $archive to release $tag"
+	try gh release create $tag --repo "$publish_repo" --prerelease --title "ggml $version libraries r$revision" --notes "ggml $version, libs/ tree $id, revision $revision, built from Sonatario $(git -C $ROOT rev-parse --short=12 HEAD). Patches: $(find $ROOT/libs/patches *.patch)"
+	gh release upload $tag $archive --repo "$publish_repo" --clobber
+	echo "uploaded $archive to $publish_repo release $tag"
 }
 
 # Copy one built library out of the cmake tree: stage-lib <build> <pkg> <name> <alt>.

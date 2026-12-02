@@ -1,5 +1,8 @@
+const repository = 'https://github.com/funkaikai/sonatario'
+
 export const product = {
 	name: 'Sonatario',
-	repository: 'https://github.com/funkaikai/vibe/tree/fork/macos-baseline',
-	doc: (path: string) => `https://github.com/funkaikai/vibe/blob/fork/macos-baseline/${path}`,
+	repository,
+	release: `${repository}/releases/tag/sonatario-v3.2.2-beta.1`,
+	doc: (path: string) => `${repository}/blob/main/${path}`,
 }

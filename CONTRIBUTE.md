@@ -1,23 +1,23 @@
-# Contributing to Vibe
+# Contributing to Sonatario
 
 Thanks for thinking about contributing! 🎉
 
 ## How to Contribute
 
-The best way to help is to **[open an issue](https://github.com/thewh1teagle/vibe/issues)**:
+Start with the project's [feedback guide](docs/FEEDBACK.md) for the current reporting channel and diagnostic steps:
 
-- 🐛 **Bug reports** — what happened, what you expected, your OS and Vibe version, and steps to reproduce.
-- 💡 **Suggestions** — new features, improvements, or a model or tool you'd like Vibe to support.
+- 🐛 **Bug reports** — what happened, what you expected, your OS and Sonatario version, and steps to reproduce.
+- 💡 **Suggestions** — new features, improvements, or a model or tool you'd like Sonatario to support.
 - 🌐 **Translations** — a wrong or missing string in your language.
 
-Clear, detailed issues are the most valuable contribution. They often get implemented quickly.
+Include a small reproduction where possible. Remove credentials, personal paths, and private transcript content from anything you share.
 
 ## Pull Requests
 
-Pull requests are open only to a small group of collaborators. This keeps the codebase minimal and consistent.
+Keep changes focused and include the checks you ran. For larger changes, discuss the scope with the maintainers before implementation.
 
-Please don't open a PR. Describe your change in an issue instead. If it's a good fit, we'll take it from there.
+Submit changes to [funkaikai/sonatario](https://github.com/funkaikai/sonatario). Preserve existing data compatibility and third-party license notices; acceptance depends on review.
 
 ## Developers
 
-To build and run Vibe locally, see [docs/BUILDING.md](docs/BUILDING.md).
+To build and run Sonatario locally, see [docs/BUILDING.md](docs/BUILDING.md).

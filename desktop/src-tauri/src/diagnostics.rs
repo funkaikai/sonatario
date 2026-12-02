@@ -32,5 +32,5 @@ pub fn get_app_info() -> String {
 
 pub fn get_feedback_url() -> &'static str {
     // 崩溃诊断保留在本地日志，打开帮助页时不通过 URL 发送。
-    "https://github.com/funkaikai/vibe/blob/fork/macos-baseline/docs/FEEDBACK.md"
+    "https://github.com/funkaikai/sonatario/blob/sonatario-v3.2.2-beta.1/docs/FEEDBACK.md"
 }

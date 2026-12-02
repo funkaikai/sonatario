@@ -11,17 +11,16 @@ export default function Home() {
 		<>
 			<section className="ph-hero site-container" aria-labelledby="hero-title">
 				<a className="ph-announcement" href="#engines">
-					<AudioLines size={15} /> 本地识别，也可以连接你自己的云服务
+					<AudioLines size={15} /> 本地 STT + 内置 DeepSeek Harness
 				</a>
 				<h1 id="hero-title">
-					让声音，
-					<br className="ph-mobile-break" />
-					成为<span>值得留下的文字。</span>
+					免费本地转录，
+					<br className="ph-mobile-break" />让 Agent <span>整理原文。</span>
 				</h1>
 				<p className="ph-intro">
-					会议、播客、访谈，或一段想认真读完的视频。
+					Qwen、Whisper 在 Mac 上将音视频转成文字。
 					<br className="ph-desktop-break" />
-					从转录到阅读、理解与分享，在 Sonatario 里一气呵成。
+					内置 DeepSeek Harness，校对错字、断句与分段，留下好读的文稿。
 				</p>
 				<div className="ph-actions">
 					<Link className="ph-button ph-button-primary" to="/docs">
@@ -40,15 +39,19 @@ export default function Home() {
 					<ProductPreview />
 				</div>
 				<div className="ph-preview-caption">
-					<span>不止是转文字，更是你的内容工作台。</span>
+					<span>本地识别生成原文，Agent 整理成阅读稿。</span>
 					<a href="#workflow">了解处理流程</a>
 				</div>
 			</section>
 			<div className="ph-principles site-container">
 				{[
-					{ icon: ShieldCheck, title: '本地优先，选择在你', text: '本地模型准备好后，离线也能转录；需要时再选择云端与 AI。' },
-					{ icon: FileText, title: '从听得见，到读得懂', text: '保留原始转录，整理成阅读稿，再提炼你真正关心的内容。' },
-					{ icon: Sparkles, title: '让内容继续发挥价值', text: '标记重点、导出文档与字幕，或把阅读稿保存到创作平台草稿。' },
+					{ icon: ShieldCheck, title: '本地 STT，免费转录', text: '无需语音识别 API Key，不按时长或次数收费；模型准备好后可离线转录本地文件。' },
+					{
+						icon: Sparkles,
+						title: '内置 DeepSeek Harness',
+						text: '自备 DeepSeek API Key 即可启用 Agent。整理文字会发送到 DeepSeek，按服务用量计费。',
+					},
+					{ icon: FileText, title: '整理阅读稿，保留原文', text: 'Agent 根据文字上下文校对与分段。原始转录独立保留，随时播放核对、编辑和导出。' },
 				].map(({ icon: Icon, title, text }) => (
 					<article key={title}>
 						<Icon size={22} strokeWidth={1.6} />
@@ -84,7 +87,7 @@ export default function Home() {
 							<Check size={14} /> 项目保存在本机
 						</span>
 					</div>
-					<p className="ph-release-note">当前提供 macOS Apple Silicon 本地开发构建，公开安装包尚未发布。</p>
+					<p className="ph-release-note">3.2.2 Beta 1 · Apple 芯片 Mac · 临时签名，尚未 Apple 公证，不提供自动更新。</p>
 				</div>
 			</section>
 		</>
