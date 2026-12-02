@@ -7,7 +7,6 @@ on:
         paths:
             - "website/**"
             - "i18n/**"
-            - "scripts/website_links.py"
             - "handoff/pwa/**"
             - "handoff/wasm/**"
             - "chorefile"
