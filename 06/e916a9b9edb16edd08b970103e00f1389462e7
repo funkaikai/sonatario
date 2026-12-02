@@ -1,0 +1,19 @@
+desktop/src-tauri/tauri.conf.json
+  s_2c360dcad57a4d::t_e5766c7b6d1459 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "06e916a9b9edb16edd08b970103e00f1389462e7",
+  "prompts": {},
+  "sessions": {
+    "s_2c360dcad57a4d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a235a1-938f-7b31-8efd-e1bcdab3caf2",
+        "model": "unknown"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
