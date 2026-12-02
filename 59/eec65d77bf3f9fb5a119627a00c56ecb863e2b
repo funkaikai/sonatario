@@ -1,0 +1,29 @@
+README.md
+  s_2c360dcad57a4d::t_74053e265e066d 1,3,5,7,9,11,24,26,30,34,36-38,40,44,46-49,51,60-61,63,72,74,76,78,80
+  s_48cef2143d2fac::t_93b67433293c02 13-22,28-29,53-58
+  s_48cef2143d2fac::t_2af13cd353bf5e 32,42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "59eec65d77bf3f9fb5a119627a00c56ecb863e2b",
+  "prompts": {},
+  "sessions": {
+    "s_2c360dcad57a4d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a235a1-938f-7b31-8efd-e1bcdab3caf2",
+        "model": "unknown"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    },
+    "s_48cef2143d2fac": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235a1-938f-7b31-8efd-e1bcdab3caf2",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
