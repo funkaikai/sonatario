@@ -1,83 +1,110 @@
 name: Test Release
 
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag to test (leave empty for latest)"
-        required: false
-        type: string
+    workflow_dispatch:
+        inputs:
+            tag:
+                description: 'Sonatario release tag (leave empty for newest app release)'
+                required: false
+                type: string
+
+permissions:
+    contents: read
 
 jobs:
-  test:
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-14
-            pattern: vibe_aarch64.app.tar.gz
-          - runner: macos-15-intel
-            pattern: vibe_x64.app.tar.gz
-          - runner: ubuntu-24.04
-            pattern: "vibe_*_amd64.deb"
-          - runner: ubuntu-24.04-arm
-            pattern: "vibe_*_arm64.deb"
-          - runner: windows-latest
-            pattern: "vibe_*_x64-setup.exe"
+    assets:
+        runs-on: ubuntu-latest
+        outputs:
+            tag: ${{ steps.select.outputs.tag }}
+            matrix: ${{ steps.select.outputs.matrix }}
+        steps:
+            - uses: actions/checkout@v4
+            - name: Select actual application assets
+              id: select
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+                  REQUESTED_TAG: ${{ inputs.tag }}
+              run: |
+                  tag="$REQUESTED_TAG"
+                  if [ -z "$tag" ]; then
+                    tag=$(gh release list --limit 100 --json tagName,isDraft --jq '[.[] | select(.isDraft == false and (.tagName | test("^(sonatario-v|v)[0-9]")))][0].tagName // empty')
+                  fi
+                  if [[ ! "$tag" =~ ^(sonatario-v|v)[0-9][A-Za-z0-9._-]*$ ]]; then
+                    echo "::error::Select an existing Sonatario application release tag"
+                    exit 1
+                  fi
+                  gh release view "$tag" --json assets > release.json
+                  matrix=$(python3 scripts/select_release_assets.py < release.json)
+                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
+                  echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: server/fixtures
-
-      - name: Setup MSYS2 wget (Windows)
-        if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          install: wget
-
-      - name: Download latest release artifact (including pre-releases)
-        shell: bash
+    test:
+        needs: assets
+        timeout-minutes: 15
+        strategy:
+            fail-fast: false
+            matrix: ${{ fromJSON(needs.assets.outputs.matrix) }}
+        runs-on: ${{ matrix.runner }}
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="${{ inputs.tag }}"
-          if [ -z "$tag" ]; then
-            tag=$(gh release list --repo ${{ github.repository }} --limit 1 --json tagName --jq '.[0].tagName')
-          fi
-          echo "Downloading from release: $tag"
-          gh release download "$tag" --repo ${{ github.repository }} --pattern "${{ matrix.pattern }}"
+            ASSET_NAME: ${{ matrix.asset }}
+            ASSET_KIND: ${{ matrix.kind }}
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  sparse-checkout: server/fixtures
+            - name: Download selected Sonatario asset
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+                  RELEASE_TAG: ${{ needs.assets.outputs.tag }}
+              run: gh release download "$RELEASE_TAG" --pattern "$ASSET_NAME"
 
-      - name: Download tiny whisper model
-        if: runner.os != 'Windows'
-        shell: bash
-        run: wget -q https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
+            # Models stay outside the application and are used only by this smoke test.
+            - name: Download test model
+              shell: bash
+              run: curl --fail --location --retry 2 --max-time 180 --output ggml-tiny.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
 
-      - name: Download tiny whisper model (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: C:\msys64\usr\bin\wget.exe --progress=bar:force:noscroll https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin -O ggml-tiny.bin
+            - name: Extract and test (macOS)
+              if: runner.os == 'macOS'
+              env:
+                  EXTRACT_DIR: ${{ runner.temp }}/sonatario-release
+                  MOUNT_DIR: ${{ runner.temp }}/sonatario-dmg
+              run: |
+                  mkdir -p "$EXTRACT_DIR"
+                  case "$ASSET_KIND" in
+                    zip) ditto -x -k "$ASSET_NAME" "$EXTRACT_DIR" ;;
+                    app.tar.gz) tar -xzf "$ASSET_NAME" -C "$EXTRACT_DIR" ;;
+                    dmg)
+                      mkdir -p "$MOUNT_DIR"
+                      hdiutil attach "$ASSET_NAME" -readonly -nobrowse -mountpoint "$MOUNT_DIR"
+                      trap 'hdiutil detach "$MOUNT_DIR"' EXIT
+                      ditto "$MOUNT_DIR/Sonatario.app" "$EXTRACT_DIR/Sonatario.app"
+                      ;;
+                    *) echo "Unsupported macOS asset: $ASSET_KIND"; exit 1 ;;
+                  esac
+                  binary="$EXTRACT_DIR/Sonatario.app/Contents/MacOS/Sonatario"
+                  test -x "$binary"
+                  "$binary" transcribe "$PWD/ggml-tiny.bin" "$PWD/server/fixtures/short.mp4"
 
-      - name: Extract and test (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          tar xzf ${{ matrix.pattern }}
-          ./vibe.app/Contents/MacOS/vibe transcribe ggml-tiny.bin server/fixtures/short.mp4
+            - name: Install and test (Linux)
+              if: runner.os == 'Linux'
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y xvfb "./$ASSET_NAME"
+                  binary=$(dpkg-deb --contents "$ASSET_NAME" | awk '$NF ~ /\/usr\/bin\/Sonatario$/ { print $NF }')
+                  test "$binary" = './usr/bin/Sonatario'
+                  xvfb-run -a /usr/bin/Sonatario transcribe ggml-tiny.bin server/fixtures/short.mp4
 
-      - name: Install and test (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb ./${{ matrix.pattern }}
-          xvfb-run -a vibe transcribe ggml-tiny.bin server/fixtures/short.mp4
-
-      - name: Install and test (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $installer = (Get-Item vibe_*_x64-setup.exe).FullName
-          Start-Process -FilePath $installer -ArgumentList "/S" -Wait
-          & "$env:LOCALAPPDATA\vibe\vibe.exe" transcribe ggml-tiny.bin server\fixtures\short.mp4
+            - name: Install and test (Windows)
+              if: runner.os == 'Windows'
+              shell: pwsh
+              run: |
+                  $installer = (Resolve-Path -LiteralPath $env:ASSET_NAME).Path
+                  $install = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
+                  if ($install.ExitCode -ne 0) { throw "Installer failed: $($install.ExitCode)" }
+                  $binary = Join-Path $env:LOCALAPPDATA "Sonatario\Sonatario.exe"
+                  if (-not (Test-Path -LiteralPath $binary)) { throw "Sonatario executable missing: $binary" }
+                  & $binary transcribe ggml-tiny.bin server\fixtures\short.mp4
+                  if ($LASTEXITCODE -ne 0) { throw "Transcription failed: $LASTEXITCODE" }

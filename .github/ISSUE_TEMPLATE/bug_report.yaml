@@ -1,19 +1,17 @@
 name: Bug Report
-description: File a bug report
-labels: ["bug"]
-assignees:
-    - octocat
+description: Report a Sonatario problem
+labels: ['bug']
 body:
     - type: markdown
       attributes:
           value: |
               Thanks for taking the time to fill out this bug report!
-              One second before you create, search if it's already reported [issues](https://github.com/thewh1teagle/vibe/issues?q=is:issue+label:bug+)
+              First read the [Sonatario feedback guide](https://github.com/funkaikai/sonatario/blob/main/docs/FEEDBACK.md) for the current reporting channel.
 
-              Please, if possible, just open settings in vibe, and click 'Report Bug'
-              This way I'll get all the relevant info required
+              In Sonatario, Settings → General → Feedback copies diagnostics to your clipboard; it does not submit them automatically.
+              Review the text and remove API keys, account credentials, personal paths, signed URLs, and private transcripts before sharing it.
 
-              If not reported, if possible please check [DEBUG.md](https://github.com/thewh1teagle/vibe/blob/main/docs/DEBUG.md) and add comments with more info.
+              Troubleshooting steps are in [DEBUG.md](https://github.com/funkaikai/sonatario/blob/main/docs/DEBUG.md).
 
     - type: textarea
       id: what-happened
@@ -29,7 +27,7 @@ body:
           label: Steps to reproduce
           description: The shortest path from a fresh start to the bug.
           placeholder: |
-              1. Open Vibe and pick a model
+              1. Open Sonatario and pick a model
               2. Drop in a 3 minute mp3
               3. Transcription stops at 40%
       validations:
@@ -40,9 +38,9 @@ body:
           label: What OS are you seeing the problem on?
           multiple: true
           options:
-              - Window
+              - Windows
               - Linux
-              - MacOS
+              - macOS
     - type: textarea
       id: logs
       attributes:

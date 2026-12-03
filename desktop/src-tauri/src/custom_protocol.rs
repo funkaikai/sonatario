@@ -10,8 +10,8 @@ pub fn register() -> Result<()> {
     let program_path = std::env::current_exe()?;
     let command_value = format!("\"{}\" \"%1\"", program_path.to_str().context("tostr")?);
 
-    // New links use Sonatario; previously shared model links must keep opening the same app.
-    for scheme in ["sonatario", "vibe-qwen", "vibe"] {
+    // 保留 Sonatario 旧链接；不接管原版 Vibe 的协议处理器。
+    for scheme in ["sonatario", "vibe-qwen"] {
         let app_class = classes.create_subkey(scheme)?;
         app_class.0.set_value("", &"URL:Sonatario Protocol")?;
         app_class.0.set_value("URL Protocol", &"")?;

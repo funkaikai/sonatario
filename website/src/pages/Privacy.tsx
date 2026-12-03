@@ -13,8 +13,8 @@ const sections = [
 	},
 	{
 		id: 'agent',
-		title: 'CLI Agent 与文稿处理',
-		text: '配置并使用 CLI 后，链接解析会传入分享文案，校对、摘要和文稿问答会传入相应文字与上下文。CLI 在本机运行不等于离线推理，实际接收方取决于 CLI 的服务商与模型配置。未配置默认 CLI 时，基础转录不会发送校对请求。',
+		title: 'DeepSeek Harness 与文稿处理',
+		text: '安装包内置 DeepSeek Harness（DSH），使用你配置的 DeepSeek API Key。启用后，链接解析涉及分享文案，校对、摘要和问答涉及相应文字与上下文，这些文本会发送到远端 DeepSeek 服务并按服务用量计费。校对只处理文字，不会回听音频。也可选择其他 AI 助手，实际接收方取决于其模型配置。未配置助手时，基础转录不会发送校对请求。',
 	},
 	{
 		id: 'sharing',
