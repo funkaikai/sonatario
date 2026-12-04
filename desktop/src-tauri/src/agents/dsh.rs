@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use tokio::process::Command;
 
 const VERSION: &str = "0.2.1-rc.2";
+pub(crate) const DEFAULT_MODEL: &str = "deepseek-flash";
 
 pub(crate) fn resolve_dsh(explicit: &str) -> Result<PathBuf, AgentError> {
     if !matches!(explicit.trim(), "" | "bundled:dsh") {
@@ -130,7 +131,7 @@ fn write_text_profile(directory: &Path, model: &str) -> Result<PathBuf, AgentErr
         json!({ "id": "system-prompt", "config": { "personaPrefix": "You are Sonatario's text assistant. Follow the task using only the text supplied in the prompt." } }),
         json!({ "id": "agent-default-model", "config": {
             "provider": "deepseek-official",
-            "model": if model.trim().is_empty() { "deepseek-flash" } else { model.trim() },
+            "model": if model.trim().is_empty() { DEFAULT_MODEL } else { model.trim() },
         } }),
     ]);
     // JSON is valid YAML and keeps model IDs as scalar strings.

@@ -1,4 +1,5 @@
 import { Clipboard, Sparkles, X } from 'lucide-react'
+import { useMemo } from 'react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { toast } from 'sonner'
 import { Button } from '~/components/ui/button'
@@ -10,10 +11,13 @@ import { cn } from '~/lib/style'
 import { m } from '~/paraglide/messages.js'
 import { usePreferenceProvider } from '~/providers/preference'
 import type { Job } from '../hooks/use-transcribe-queue'
+import type { SpeakerNames } from '~/lib/transcript'
 import { useProofreadingConfirmation } from '../hooks/use-proofreading-confirmation'
 import { textSizeClass, type TranscriptTab, type TranscriptViewOptions } from '../hooks/use-transcript-view'
 import { useSession } from '../session'
 import ReadingAnnotatedText from './reading-annotated-text'
+import ReadingSpeakerAttributions from './reading-speaker-attributions'
+import { copyReadingSpeakerLabels, readingSpeakerLabels } from './reading-speaker-labels'
 
 /** Share the same entry points between the toolbar and an empty reading view. */
 export function ReadingDraftActions({ job, tab, setTab }: { job: Job; tab: TranscriptTab; setTab: (tab: TranscriptTab) => void }) {
@@ -62,11 +66,28 @@ export default function ReadingDraftView({ job, query, options }: { job: Job; qu
 	const hasDraft = validReadingDraft(job.readingDraft, job.segments, job.speakerNames)
 	const text = pending ? proofreading.drafts[job.id] || (hasDraft ? job.readingDraft!.text : '') : hasDraft ? job.readingDraft!.text : ''
 	const canGenerate = job.status === 'done' && job.segments.length > 0
+	const attribution = hasDraft && !pending ? job.readingDraft?.speakerAttribution : undefined
+	const speakerLabels = useMemo(() => {
+		const inferred: SpeakerNames = {}
+		const roles: SpeakerNames = {}
+		const ambiguous = new Set<number>()
+		for (const candidate of attribution?.candidates ?? []) {
+			if (candidate.confidence !== 'high' || ambiguous.has(candidate.speaker)) continue
+			if (inferred[candidate.speaker] && inferred[candidate.speaker] !== candidate.name) {
+				delete inferred[candidate.speaker]
+				ambiguous.add(candidate.speaker)
+			} else inferred[candidate.speaker] = candidate.name
+		}
+		for (const { confidence, speaker, role } of attribution?.roles ?? []) {
+			if (confidence === 'high') roles[speaker] = role
+		}
+		return readingSpeakerLabels(job.segments, job.speakerNames, attribution?.confirmedNames, inferred, roles)
+	}, [attribution, job.segments, job.speakerNames])
 
 	async function copy() {
 		if (!hasDraft) return
 		try {
-			await writeText(job.readingDraft!.text)
+			await writeText(copyReadingSpeakerLabels(job.readingDraft!.text, speakerLabels))
 			toast.success(m.exportCopied(), { position: 'bottom-center' })
 		} catch {
 			toast.error('复制阅读稿失败，请重试。')
@@ -86,6 +107,8 @@ export default function ReadingDraftView({ job, query, options }: { job: Job; qu
 					</div>}
 				</div>
 
+				{hasDraft && !pending && <ReadingSpeakerAttributions key={job.id} job={job} />}
+
 				{pending && (
 					<p role="status" className="mb-6 flex items-center gap-2 text-sm text-muted-foreground">
 						<Spinner className="h-3.5 w-3.5" />正在校对整理{progress ? ` · ${Math.min(progress.done + 1, progress.total)} / ${progress.total}` : '…'}
@@ -95,6 +118,7 @@ export default function ReadingDraftView({ job, query, options }: { job: Job; qu
 				{text.trim() ? (
 					<ReadingAnnotatedText key={job.id} text={text} query={query} disabled={pending}
 						annotations={hasDraft && !pending ? job.readingDraft!.annotations : undefined}
+						speakerLabels={speakerLabels}
 						className={cn('select-text space-y-5 break-words text-foreground', textSizeClass[options.textSize])}
 						onChange={(annotations) => queue.setJobReadingAnnotations(job.id, text, annotations)} />
 				) : !pending ? (

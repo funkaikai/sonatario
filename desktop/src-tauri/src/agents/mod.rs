@@ -1,18 +1,26 @@
 //! Local CLI adapters and settings for the app-owned Codex installation. No model HTTP client.
 mod adapters;
+pub mod cloud_notes;
 pub mod codex_auth;
+mod detect;
 pub mod dsh_auth;
 pub mod media_planning_skill;
-mod detect;
 mod protocol;
 mod runner;
+pub mod speaker_evidence;
 mod types;
+mod usage_cc_switch;
+mod usage_collector;
+mod usage_native;
+pub mod usage_store;
+mod usage_types;
 
 pub use runner::AgentState;
 use runner::Cancellation;
 use std::{collections::HashMap, time::Duration};
 use tauri::{ipc::Channel, AppHandle, State};
 use types::{AgentConfig, AgentError, AgentEvent, AgentId, AgentRequest, AgentStatus};
+use usage_types::RequestUsage;
 
 #[tauri::command]
 pub async fn detect_agents(configs: HashMap<AgentId, AgentConfig>) -> Vec<AgentStatus> {
@@ -28,9 +36,10 @@ pub async fn execute_agent(
 ) -> Result<String, AgentError> {
     request.validate()?;
     let dsh_key = if request.agent == AgentId::Dsh {
-        Some(dsh_auth::api_key(&app)?.ok_or_else(|| {
-            AgentError::new("dsh_auth_required", "请在设置的 AI 助手页面保存 DeepSeek API Key。")
-        })?)
+        Some(
+            dsh_auth::api_key(&app)?
+                .ok_or_else(|| AgentError::new("dsh_auth_required", "请在设置的 AI 助手页面保存 DeepSeek API Key。"))?,
+        )
     } else {
         None
     };
@@ -44,7 +53,9 @@ pub async fn execute_agent(
     .await
     .unwrap_or_else(|_| Err(AgentError::new("timeout", "CLI 响应超时，请稍后重试。")));
     state.finish(&request.request_id);
-    result
+    let (text, usage) = result?;
+    usage_store::record(&app, request.agent, usage, request.article_id.as_deref()).await;
+    Ok(text)
 }
 
 async fn execute(
@@ -53,7 +64,7 @@ async fn execute(
     state: &AgentState,
     dsh_key: Option<&str>,
     mut on_text: impl FnMut(String) -> Result<(), AgentError>,
-) -> Result<String, AgentError> {
+) -> Result<(String, RequestUsage), AgentError> {
     let _permit = state.acquire(cancel).await?;
     let (executable, _) = detect::inspect(request.agent, &request.executable, cancel).await?;
     let directory = tempfile::Builder::new()
@@ -86,7 +97,8 @@ async fn execute(
         let failure = protocol::classify_failure(&stderr);
         return Err(dsh_error(request.agent, failure));
     }
-    protocol.finish()
+    let default_model = (request.agent == AgentId::Dsh).then_some(adapters::DSH_DEFAULT_MODEL);
+    protocol.finish_with_usage(&request.model, default_model)
 }
 
 fn dsh_error(agent: AgentId, error: AgentError) -> AgentError {

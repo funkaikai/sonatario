@@ -67,6 +67,18 @@ function setupTranscription() {
 }
 
 describe('transcription completion and bundled proofreading', () => {
+	it('rehydrates the same article UUID while assigning a new runtime job ID', () => {
+		const articleId = '11111111-1111-4111-8111-111111111111'
+		const first = renderHook(() => useTranscribeQueue())
+		act(() => { first.result.current.hydrate({ ...record, articleId }, savedPath) })
+		const runtimeId = first.result.current.selectedJob!.id
+		first.unmount()
+		const second = renderHook(() => useTranscribeQueue())
+		act(() => { second.result.current.hydrate({ ...record, articleId }, '/renamed/transcript.vibe.json') })
+		expect(second.result.current.selectedJob?.id).not.toBe(runtimeId)
+		expect(second.result.current.selectedJob?.articleId).toBe(articleId)
+	})
+
 	it('hydrates personal notes and preserves them when the original recording is transcribed later', async () => {
 		const response = deferred<Transcript>()
 		mocks.invoke.mockImplementation((command: string) => command === 'transcribe' ? response.promise : Promise.resolve(undefined))

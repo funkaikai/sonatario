@@ -1,9 +1,9 @@
 # Bundled media components
 
-- The Sonatario 3.2.2 Beta 1 distribution uses FFmpeg and FFprobe 8.0,
+- The Sonatario 3.3.0 Beta 1 distribution uses FFmpeg and FFprobe 8.0,
   built from upstream FFmpeg and LAME 3.100 under LGPL-2.1-or-later.
   The corresponding sources, license texts and build script are provided in
-  `Sonatario-3.2.2-beta.1-ffmpeg-source.tar.gz` alongside the macOS archive.
+  `Sonatario-3.3.0-beta.1-ffmpeg-source.tar.gz` alongside the macOS archive.
 
 - yt-dlp 2026.10.26 is distributed as an unmodified upstream macOS
   executable. The upstream code is available under the Unlicense. The

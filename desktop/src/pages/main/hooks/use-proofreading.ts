@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AGENTS, AgentError, hasConfiguredAgent, type AiConnection } from '~/lib/ai'
 import { proofreadTranscript, readingSource, validReadingDraft } from '~/lib/ai/reading-draft'
+import { hasUnnamedSpeakers, identifyReadingSpeakers, isSpeakerAttributionSource } from '~/lib/ai/reading-speaker-attribution'
+import { articleUsageId } from '~/lib/article-identity'
 import { usePreferenceProvider } from '~/providers/preference'
 import type { Job, TranscribeQueue } from './transcribe-queue-types'
 
@@ -67,11 +69,20 @@ export function useProofreading(queue: TranscribeQueue): Proofreading {
 				&& readingSource(latest.segments, latest.speakerNames) === run.source
 		}
 		try {
+			const identity = articleUsageId(live.current.queue, current)
+			const articleId = identity instanceof Promise ? await identity : identity
+			if (!isCurrent()) return false
+			const savedAttribution = current.readingDraft?.speakerAttribution
+			const lookup = !savedAttribution && isSpeakerAttributionSource(current.sourceUrl) && hasUnnamedSpeakers(segments, names)
+				? identifyReadingSpeakers(segments, names, current.sourceUrl, connection.agent === 'dsh', run.controller.signal, articleId).catch(() => undefined)
+				: undefined
+			if (!isCurrent()) return false
 			const draft = await proofreadTranscript(connection, segments, names, run.controller.signal,
 				(done, total) => { if (isCurrent()) setProgress((all) => ({ ...all, [job.id]: { done, total } })) },
-				(text) => { if (isCurrent()) setDrafts((all) => ({ ...all, [job.id]: text })) })
+				(text) => { if (isCurrent()) setDrafts((all) => ({ ...all, [job.id]: text })) }, articleId)
+			const attribution = lookup ? await lookup : savedAttribution
 			if (!isCurrent()) return false
-			live.current.queue.setJobReadingDraft(job.id, draft)
+			live.current.queue.setJobReadingDraft(job.id, attribution ? { ...draft, speakerAttribution: attribution } : draft)
 			setShowReading(job.id)
 			return true
 		} catch (error) {
@@ -82,6 +93,7 @@ export function useProofreading(queue: TranscribeQueue): Proofreading {
 			}
 			return false
 		} finally {
+			run.controller.abort()
 			if (runs.current.get(job.id) === run) {
 				runs.current.delete(job.id)
 				if (active.current) {

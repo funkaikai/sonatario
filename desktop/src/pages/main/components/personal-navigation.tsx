@@ -1,6 +1,7 @@
-import { CheckSquare2, Inbox } from 'lucide-react'
+import { ChartNoAxesColumnIncreasing, CheckSquare2, Inbox } from 'lucide-react'
 import { useCallback, useEffect, useRef } from 'react'
 import { Button } from '~/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { readTranscript, resolveProjectAudio } from '~/lib/transcripts-store'
 import { useOptionalPersonalWorkspace } from '~/providers/personal-workspace'
 import { useOptionalNotebook } from '~/providers/notebook'
@@ -47,4 +48,21 @@ export function PersonalEntries() {
 		<Icon className="h-4 w-4 text-muted-foreground" />{label}
 		{count > 0 && <span className="ms-auto text-xs text-muted-foreground">{count}</span>}
 	</Button>)}</>
+}
+
+export function UsageSidebarEntry() {
+	const personal = useOptionalPersonalWorkspace()
+	const notebook = useOptionalNotebook()
+	if (!personal) return null
+	const selected = personal.section === 'usage'
+	return <Tooltip>
+		<TooltipTrigger asChild>
+			<Button type="button" variant={selected ? 'secondary' : 'ghost'} size="icon"
+				aria-label="用量" aria-pressed={selected} className="h-8 w-8 shrink-0 rounded-xl"
+				onClick={() => { notebook?.close(); personal.show('usage') }}>
+				<ChartNoAxesColumnIncreasing aria-hidden className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+			</Button>
+		</TooltipTrigger>
+		<TooltipContent side="top">用量</TooltipContent>
+	</Tooltip>
 }

@@ -7,6 +7,7 @@ import {
 	Bot,
 	Bookmark,
 	Captions,
+	Cloud,
 	Cpu,
 	Globe,
 	HardDrive,
@@ -44,6 +45,7 @@ import { TuningSection } from './sections/tuning'
 import { WhisperOptionsSection } from './sections/whisper-options'
 import { AudioProcessingSection } from './sections/audio-processing'
 import { CloudStorageSection } from './sections/cloud-storage'
+import { CloudNotesSection } from './sections/cloud-notes'
 import { CloudAsrProviderPage } from './sections/cloud-asr-provider-page'
 import { NetworkProxySection } from './sections/network-proxy'
 import { ContentSharingSection } from './sections/content-sharing'
@@ -57,7 +59,7 @@ interface SettingsPageProps {
 	scrollTo?: string
 }
 
-type SectionId = 'favorites' | 'general' | 'transcription' | 'subtitles' | 'cloud-storage' | 'models' | 'ai' | 'tuning' | 'recording' | 'dictation' | 'phone' | 'media-auth' | 'content-sharing' | 'network-proxy' | 'privacy' | 'advanced'
+type SectionId = 'favorites' | 'general' | 'transcription' | 'subtitles' | 'cloud-storage' | 'cloud-notes' | 'models' | 'ai' | 'tuning' | 'recording' | 'dictation' | 'phone' | 'media-auth' | 'content-sharing' | 'network-proxy' | 'privacy' | 'advanced'
 
 type Subpage = 'auto-export' | 'ai-summary' | 'ai-dictation' | 'whisper-options' | 'audio-processing' | 'phone-pairing' | 'developer-api' | `cloud-${CloudProvider}`
 
@@ -93,6 +95,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 			{ id: 'favorites', label: '收藏来源', icon: <Bookmark className="h-4 w-4" /> },
 			{ id: 'media-auth', label: 'B 站登录态', icon: <UserRound className="h-4 w-4" /> },
 			{ id: 'content-sharing', label: '内容转发', icon: <Share2 className="h-4 w-4" /> },
+			{ id: 'cloud-notes', label: '云笔记', icon: <Cloud className="h-4 w-4" /> },
 		],
 		[
 			{ id: 'network-proxy', label: m.navNetworkProxy(), icon: <Network className="h-4 w-4" /> },
@@ -279,6 +282,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 							{!subpage && activeSection === 'favorites' && <FavoritesSection onManageBilibiliLogin={() => goTo('media-auth')} />}
 							{!subpage && activeSection === 'media-auth' && <MediaAuthSection />}
 							{!subpage && activeSection === 'content-sharing' && <ContentSharingSection />}
+							{!subpage && activeSection === 'cloud-notes' && <CloudNotesSection />}
 
 							{!subpage && activeSection === 'privacy' && <PrivacySection vm={vm} />}
 

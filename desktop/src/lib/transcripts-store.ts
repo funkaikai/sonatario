@@ -1,16 +1,15 @@
 import * as pathApi from '@tauri-apps/api/path'
 import * as fs from '@tauri-apps/plugin-fs'
-import { validReadingDraft, type ReadingDraft } from './ai/reading-draft'
-import { isAgentId } from './ai/config'
+import { parseReadingDraft, validReadingDraft, type ReadingDraft } from './ai/reading-draft'
 import { parseTranscriptionSource, type TranscriptionSource } from './transcription-source'
 import type { Segment, SpeakerNames } from './transcript'
-import { parseReadingAnnotations } from './reading-annotations'
 import { parseCollectionMembership, type CollectionMembership } from './media-collection'
 import { readCollectionMetadata, writeCollectionMetadata } from './collection-metadata'
 import { parseMediaPlanningSkillIdentity, type MediaPlanningSkillIdentity } from './media-planning-skill'
 import { readTranscriptGrouping, renameTranscriptGrouping, removeTranscriptGrouping, type TranscriptGrouping } from './transcript-grouping'
 import { renameIllustratedAttachments, removeIllustratedAttachments } from './illustrated-attachments'
 import { parseNote, type NoteDocument } from './notes'
+import { parseArticleId } from './article-identity'
 
 /**
  * Transcript persistence.
@@ -37,6 +36,8 @@ export const TRANSCRIPT_VERSION = 1
 
 export interface TranscriptRecord {
 	version: number
+	articleId?: string
+	cloudNoteId?: string
 	name: string
 	sourcePath: string
 	/** Public share URL only; expiring media URLs are never saved. */
@@ -109,18 +110,6 @@ function parseThread(value: unknown): AiThreadEntry[] | undefined {
 	return entries.length > 0 ? entries : undefined
 }
 
-function parseReadingDraft(value: unknown): ReadingDraft | undefined {
-	if (typeof value !== 'object' || value === null) return undefined
-	const draft = value as Record<string, unknown>
-	if (typeof draft.text !== 'string' || typeof draft.source !== 'string' || typeof draft.skillVersion !== 'string' || !isAgentId(draft.agent))
-		return undefined
-	const annotations = parseReadingAnnotations(draft.annotations, draft.text)
-	return {
-		text: draft.text, source: draft.source, agent: draft.agent, skillVersion: draft.skillVersion,
-		...(annotations.length ? { annotations } : {}),
-	}
-}
-
 export interface TranscriptEntry {
 	/** absolute path of the .vibe.json file (inside its project folder, for non-legacy saves) */
 	path: string
@@ -135,6 +124,7 @@ export interface TranscriptEntry {
 }
 
 export interface SaveTranscriptInput {
+	articleId?: string
 	name: string
 	sourcePath: string
 	/** Public share URL only; expiring media URLs are never saved. */
@@ -360,6 +350,7 @@ export async function saveTranscript(input: SaveTranscriptInput): Promise<SaveTr
 		const target = await pathApi.join(projectFolder, TRANSCRIPT_FILENAME)
 		const baseRecord: TranscriptRecord = {
 			version: TRANSCRIPT_VERSION,
+			articleId: parseArticleId(input.articleId) ?? crypto.randomUUID(),
 			name: input.name,
 			sourcePath: input.sourcePath,
 			sourceUrl: publicSourceUrl(input.sourceUrl),
@@ -453,6 +444,8 @@ export async function readTranscript(path: string): Promise<TranscriptRecord | n
 		}
 		const record: TranscriptRecord = {
 			version: typeof parsed.version === 'number' ? parsed.version : TRANSCRIPT_VERSION,
+			articleId: parseArticleId(parsed.articleId),
+			cloudNoteId: typeof parsed.cloudNoteId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(parsed.cloudNoteId) ? parsed.cloudNoteId : undefined,
 			name: parsed.name,
 			sourcePath: typeof parsed.sourcePath === 'string' ? parsed.sourcePath : '',
 			sourceUrl: publicSourceUrl(parsed.sourceUrl),
@@ -525,12 +518,13 @@ export async function updateTranscriptSummary(path: string, summary: string): Pr
 }
 
 /** The queue serializes updates per job and supplies its newest complete editable snapshot. */
-export type TranscriptContent = Partial<Pick<TranscriptRecord, 'segments' | 'speakerNames' | 'summary' | 'thread' | 'readingDraft' | 'note' | 'modelPath' | 'language' | 'transcriptionSource'>>
+export type TranscriptContent = Partial<Pick<TranscriptRecord, 'segments' | 'speakerNames' | 'summary' | 'thread' | 'readingDraft' | 'note' | 'modelPath' | 'language' | 'transcriptionSource' | 'cloudNoteId' | 'articleId'>>
 
 export async function updateTranscriptContent(path: string, content: TranscriptContent): Promise<boolean> {
 	try {
 		const record = await readTranscript(path)
 		if (!record) return false
+		if (content.articleId !== undefined && (!parseArticleId(content.articleId) || record.articleId && record.articleId !== content.articleId)) return false
 		const next = { ...record, ...content }
 		if (content.note !== undefined && !parseNote(content.note)) return false
 		next.note = parseNote(next.note)

@@ -116,8 +116,8 @@ export function useTranscribeQueue(): TranscribeQueue {
 		selectedIdRef.current = id
 		setSelectedId(id)
 	}, [])
-	const { persist, saveJob, updateSegmentText, setSegmentSpeaker, renameJob, previewJobName,
-		setJobSummary, setJobThread, setJobReadingDraft, setJobReadingAnnotations, setJobNote, setSpeakerName } = useProjectEdits({ jobsRef, preferenceRef, patch })
+	const { persist, saveJob, updateSegmentText, setSegmentSpeaker, renameJob, previewJobName, prepareCloudNote, prepareArticleUsage, applyCloudNote,
+		setJobSummary, setJobThread, setJobReadingDraft, setJobReadingSpeakerAttribution, setJobReadingAnnotations, setJobNote, setSpeakerName } = useProjectEdits({ jobsRef, preferenceRef, patch })
 
 	useEffect(() => {
 		mounted.current = true
@@ -270,11 +270,13 @@ export function useTranscribeQueue(): TranscribeQueue {
 			const modelPath = run.subtitle || cloudConfig ? null : current.modelPath
 			const language = run.subtitle?.source.language ?? (cloudConfig ? 'auto' : current.modelOptions.lang)
 			patch(id, { status: run.cancelled ? 'cancelled' : 'done', progress: run.cancelled ? 0 : 100,
+				cloudArchiveReady: false,
 				...(job.generateIllustrations && current.saveTranscripts ? { savingMedia: true } : {}),
 				segments: result.segments, seconds, modelPath, language, transcriptionSource, ...(!run.cancelled ? { hydrated: false } : {}) })
 			const latest = jobsRef.current.find((item) => item.id === id)!
 			const saving = current.saveTranscripts ? latest.savedPath
 				? saveJob(id, { modelPath, language, transcriptionSource }) : persist({ ...latest, modelPath, language, transcriptionSource }, result.segments, current) : undefined
+			if (saving && !run.cancelled) void saving.then((saved) => { if (saved && present()) patch(id, { cloudArchiveReady: true }) }).catch(() => undefined)
 			if (job.generateIllustrations && current.saveTranscripts) {
 				void Promise.resolve(saving).catch(() => undefined).then(() => { if (present()) patch(id, { savingMedia: false }) })
 			}
@@ -354,7 +356,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 			const id = nextJobId()
 			const subtitle = file.subtitle ? parseSubtitlePayload(file.subtitle) : undefined
 			const current = snapshotExecution(id, snapshot ?? preferenceRef.current, subtitle)
-			return { id, inputId: file.inputId, name: file.projectName ?? autoProjectName(file.name, file.source ?? 'file'), path: file.path,
+			return { id, articleId: crypto.randomUUID(), inputId: file.inputId, name: file.projectName ?? autoProjectName(file.name, file.source ?? 'file'), path: file.path,
 				createdAt: new Date().toISOString(), source: file.source ?? 'file', sourceUrl: file.sourceUrl,
 				...(file.generateIllustrations ? { generateIllustrations: true } : {}),
 				...(file.collection ? { collection: { ...file.collection } } : {}),
@@ -382,17 +384,17 @@ export function useTranscribeQueue(): TranscribeQueue {
 		pumpRef.current()
 	}, [patch, select, snapshotExecution])
 
-	const hydrate = useCallback((record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => {
+	const hydrate = useCallback((record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource, selectProject = true, cloudArchiveReady = false) => {
 		const existing = jobsRef.current.find((job) => job.savedPath === savedPath)
-		if (existing) { select(existing.id); return existing.id }
-		const job: Job = { id: nextJobId(), name: record.name, path: audioPath || record.sourcePath, createdAt: record.createdAt,
+		if (existing) { if (selectProject) select(existing.id); return existing.id }
+		const job: Job = { id: nextJobId(), articleId: record.articleId, name: record.name, path: audioPath || record.sourcePath, createdAt: record.createdAt,
 			source, sourceUrl: record.sourceUrl, ...(record.collection ? { collection: { ...record.collection } } : {}),
 			...(record.planningSkill ? { planningSkill: { ...record.planningSkill } } : {}),
 			modelPath: record.modelPath, transcriptionSource: record.transcriptionSource, language: record.language,
-			status: 'done', progress: 100, segments: record.segments, savedPath, hydrated: true, summary: record.summary,
+			status: 'done', progress: 100, segments: record.segments, savedPath, cloudNoteId: record.cloudNoteId, cloudArchiveReady, hydrated: true, summary: record.summary,
 			thread: record.thread, readingDraft: record.readingDraft, note: record.note, speakerNames: record.speakerNames }
 		commit([...jobsRef.current, job])
-		select(job.id)
+		if (selectProject) select(job.id)
 		return job.id
 	}, [commit, select])
 
@@ -438,7 +440,7 @@ export function useTranscribeQueue(): TranscribeQueue {
 	const activeId = selectedJob?.status === 'running' ? selectedJob.id : jobs.find((job) => job.status === 'running')?.id ?? null
 	return { jobs, selectedId, selectedJob, activeId, running, isAborting: jobs.some((job) => Boolean(job.cancelling)),
 		hasResults: jobs.some((job) => job.segments.length > 0), selectJob: select, enqueue, transcribeJob, hydrate,
-		updateSegmentText, renameJob, previewJobName, setJobSummary, setJobThread, setJobReadingDraft, setJobReadingAnnotations, setJobNote, setSpeakerName, setSegmentSpeaker,
+		updateSegmentText, renameJob, previewJobName, prepareCloudNote, prepareArticleUsage, applyCloudNote, getCloudProject: (id) => jobsRef.current.find((job) => job.id === id), setJobSummary, setJobThread, setJobReadingDraft, setJobReadingSpeakerAttribution, setJobReadingAnnotations, setJobNote, setSpeakerName, setSegmentSpeaker,
 		cancelJob, cancelJobs, cancelCurrent, cancelAll, openComposer, reset, batch, batchSummary, dismissBatchSummary: useCallback(() => setBatchSummary(null), []),
 		unexportedCount: jobs.filter((job) => job.status === 'done' && job.segments.length && !job.exported).length, exportFinished }
 }

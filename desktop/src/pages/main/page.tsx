@@ -18,6 +18,7 @@ import { PersonalWorkspaceProvider, usePersonalWorkspace } from '~/providers/per
 import PersonalInbox from './components/personal-inbox'
 import PersonalNoteEditor from './components/personal-note-editor'
 import PersonalActions from './components/personal-actions'
+import UsageOverview from './components/usage-overview'
 import { PersonalNavigation, usePersonalMediaNavigation } from './components/personal-navigation'
 import { useVoiceInbox } from './hooks/use-voice-inbox'
 
@@ -66,6 +67,7 @@ function MainContent() {
 				{personal.section === 'inbox' ? <PersonalInbox onRecord={voice.begin} />
 					: personal.section === 'note' ? <PersonalNoteEditor onOpenTranscript={media.openTranscript} />
 					: personal.section === 'actions' ? <PersonalActions onOpenTranscript={media.openTranscript} />
+					: personal.section === 'usage' ? <UsageOverview />
 					: notebook.open ? <NotebookLibrary /> : showComposer ? (
 					<IdleHero />
 				) : <SessionView />}

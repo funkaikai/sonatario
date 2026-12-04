@@ -5,11 +5,11 @@ import { DEFAULT_AI, inputBudgetBytes, utf8Bytes } from '~/lib/ai'
 import { useSummaries } from './use-summaries'
 import type { Job, TranscribeQueue } from './use-transcribe-queue'
 
-const mocks = vi.hoisted(() => ({ stream: vi.fn(), ask: vi.fn(), preference: vi.fn(), toastError: vi.fn() }))
+const mocks = vi.hoisted(() => ({ stream: vi.fn(), ask: vi.fn(), client: vi.fn(), preference: vi.fn(), toastError: vi.fn() }))
 vi.mock('~/providers/preference', () => ({ usePreferenceProvider: mocks.preference }))
 vi.mock('~/lib/ai', async (original) => ({
 	...(await original<typeof import('~/lib/ai')>()),
-	createClient: () => ({ stream: mocks.stream, ask: mocks.ask }),
+	createClient: (connection: unknown, articleId?: string) => { mocks.client(connection, articleId); return { stream: mocks.stream, ask: mocks.ask } },
 }))
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }))
 
@@ -39,6 +39,20 @@ afterEach(() => {
 })
 
 describe('CLI Agent results in summaries and questions', () => {
+	it('uses the article identity for every chunk and the final summary call', async () => {
+		useSmallContext()
+		mocks.ask.mockResolvedValue('短摘要')
+		mocks.stream.mockResolvedValue('最终摘要')
+		const articleId = '11111111-1111-4111-8111-111111111111'
+		const current = { ...job, articleId, segments: [{ start: 0, stop: 1, text: '长篇转录内容。'.repeat(2500) }] }
+		const value = makeQueue([current])
+		const { result } = renderHook(() => useSummaries(value))
+		await act(async () => { expect(await result.current.summarize(current)).toBe(true) })
+		expect(mocks.ask.mock.calls.length).toBeGreaterThan(1)
+		expect(mocks.stream).toHaveBeenCalledOnce()
+		expect(mocks.client).toHaveBeenCalledExactlyOnceWith(mocks.preference().ai.connection, articleId)
+	})
+
 	it('saves the final native reply even when streamed chunks are partial', async () => {
 		mocks.stream.mockImplementation(async (_prompt, onText) => {
 			onText('Partial draft')

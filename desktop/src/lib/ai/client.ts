@@ -1,6 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { BUNDLED_DSH, isAgentId, type AgentConfig, type AgentId, type AiConnection } from './config'
 import { MAX_PROMPT_BYTES, utf8Bytes } from './text'
+import { parseArticleId } from '../article-identity'
 
 export { chunkLines, countBodyPlaceholders, fillPrompt, inputBudgetBytes, outputTokens, utf8Bytes } from './text'
 
@@ -87,7 +88,7 @@ const MAX_RESULT_BYTES = 2 * 1024 * 1024
 class CliAgent implements AiClient {
 	private readonly connection: AiConnection
 
-	constructor(connection: AiConnection) {
+	constructor(connection: AiConnection, private readonly articleId?: string) {
 		// A submitted task keeps its selected CLI even if settings change while it is queued.
 		this.connection = structuredClone(connection)
 	}
@@ -103,6 +104,7 @@ class CliAgent implements AiClient {
 	private async run(prompt: string, onToken: (text: string) => void, signal?: AbortSignal): Promise<string> {
 		if (signal?.aborted) throw new AgentError('cancelled')
 		validateConnection(this.connection)
+		if (this.articleId !== undefined && !parseArticleId(this.articleId)) throw new AgentError('invalid_request')
 		if (typeof prompt !== 'string' || !prompt.trim() || utf8Bytes(prompt) > MAX_PROMPT_BYTES) {
 			throw new AgentError('invalid_request')
 		}
@@ -149,7 +151,8 @@ class CliAgent implements AiClient {
 		try {
 			if (signal?.aborted) throw new AgentError('cancelled')
 			const execution = invoke<string>('execute_agent', {
-				request: { requestId, agent, executable: executable.trim(), model: model.trim(), prompt, timeoutMs: REQUEST_TIMEOUT_MS },
+				request: { requestId, agent, executable: executable.trim(), model: model.trim(), prompt, timeoutMs: REQUEST_TIMEOUT_MS,
+					...(this.articleId ? { articleId: this.articleId } : {}) },
 				onEvent,
 			})
 			submitted = true
@@ -175,8 +178,8 @@ class CliAgent implements AiClient {
 	}
 }
 
-export function createClient(connection: AiConnection): AiClient {
-	return new CliAgent(connection)
+export function createClient(connection: AiConnection, articleId?: string): AiClient {
+	return new CliAgent(connection, articleId)
 }
 
 /** 仅由用户主动触发；使用同一受限适配器发送固定短文本。 */

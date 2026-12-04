@@ -3,7 +3,8 @@ import { createClient, AgentError } from './client'
 import { isAgentId, type AgentId, type AiConnection } from './config'
 import { inputBudgetBytes, utf8Bytes } from './text'
 import type { Segment, SpeakerNames } from '../transcript'
-import type { ReadingAnnotation } from '../reading-annotations'
+import { parseReadingAnnotations, type ReadingAnnotation } from '../reading-annotations'
+import { parseReadingSpeakerAttribution, type ReadingSpeakerAttribution } from './reading-speaker-attribution'
 
 export const READING_SKILL_VERSION = '1.0.0'
 const MAX_READING_BYTES = 2 * 1024 * 1024
@@ -20,6 +21,20 @@ export interface ReadingDraft {
 	skillVersion: string
 	/** Local reading marks anchored to this exact draft text. */
 	annotations?: ReadingAnnotation[]
+	speakerAttribution?: ReadingSpeakerAttribution
+}
+
+export function parseReadingDraft(value: unknown): ReadingDraft | undefined {
+	if (typeof value !== 'object' || value === null) return undefined
+	const draft = value as Record<string, unknown>
+	if (typeof draft.text !== 'string' || typeof draft.source !== 'string' || typeof draft.skillVersion !== 'string' || !isAgentId(draft.agent)) return undefined
+	const annotations = parseReadingAnnotations(draft.annotations, draft.text)
+	const speakerAttribution = parseReadingSpeakerAttribution(draft.speakerAttribution)
+	return {
+		text: draft.text, source: draft.source, agent: draft.agent, skillVersion: draft.skillVersion,
+		...(annotations.length ? { annotations } : {}),
+		...(speakerAttribution ? { speakerAttribution } : {}),
+	}
 }
 
 interface Part {
@@ -196,6 +211,7 @@ export async function proofreadTranscript(
 	signal: AbortSignal,
 	onProgress: (done: number, total: number) => void,
 	onDraft: (text: string) => void,
+	articleId?: string,
 ): Promise<ReadingDraft> {
 	ensureActive(signal)
 	if (!isAgentId(connection.agent)) throw new AgentError('not_selected')
@@ -203,7 +219,7 @@ export async function proofreadTranscript(
 	if (!source) throw new Error('没有可校对的转录文字。')
 	if (utf8Bytes(source) > MAX_READING_BYTES) throw new Error('转录内容过长，请分开处理后再生成阅读稿。')
 	const parts = planParts(source, connection.contextTokens)
-	const client = createClient(connection)
+	const client = createClient(connection, articleId)
 	let text = ''
 	onProgress(0, parts.length)
 	for (const [index, part] of parts.entries()) {

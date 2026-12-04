@@ -50,6 +50,8 @@ pub struct AgentStatus {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentRequest {
     pub request_id: String,
+    #[serde(default)]
+    pub article_id: Option<String>,
     pub agent: AgentId,
     #[serde(default)]
     pub executable: String,
@@ -67,6 +69,9 @@ fn default_timeout() -> u64 {
 impl AgentRequest {
     pub fn validate(&self) -> Result<(), AgentError> {
         validate_id(&self.request_id)?;
+        if let Some(article_id) = &self.article_id {
+            validate_article_id(article_id)?;
+        }
         if self.prompt.trim().is_empty() || self.prompt.len() > 1_048_576 {
             return Err(AgentError::new("invalid_request", "Agent 输入为空或超过 1 MiB。"));
         }
@@ -78,6 +83,21 @@ impl AgentRequest {
         }
         Ok(())
     }
+}
+
+pub(super) fn validate_article_id(id: &str) -> Result<(), AgentError> {
+    if id.len() != 36
+        || !id.bytes().enumerate().all(|(index, byte)| {
+            if [8, 13, 18, 23].contains(&index) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
+            }
+        })
+    {
+        return Err(AgentError::new("invalid_request", "文章标识无效。"));
+    }
+    Ok(())
 }
 
 pub fn validate_id(id: &str) -> Result<(), AgentError> {

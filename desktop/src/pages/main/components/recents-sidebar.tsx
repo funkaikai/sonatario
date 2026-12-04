@@ -39,7 +39,7 @@ import RecentCollectionHeader from './recent-collection-header'
 import MoveTranscriptDialog from './move-transcript-dialog'
 import { writeTranscriptGrouping, type TranscriptGroup } from '~/lib/transcript-grouping'
 import { availableRecentGroups, effectiveRecentGroup } from '../lib/recent-collections'
-import { PersonalEntries } from './personal-navigation'
+import { PersonalEntries, UsageSidebarEntry } from './personal-navigation'
 import { useOptionalPersonalWorkspace } from '~/providers/personal-workspace'
 
 /** Resize bounds: never narrower than the rows need, never much wider than the default. */
@@ -623,8 +623,7 @@ export default function RecentsSidebar() {
 					onCancelJob={cancellation.requestCancel}
 				/>
 
-			{/* Footer, ChatGPT-style: Settings row with a small update badge when one is waiting. */}
-			<div className="mt-auto border-t border-border/60 p-2">
+			<div role="group" aria-label="侧栏工具" className="mt-auto shrink-0 border-t border-border/60 p-2">
 				<div className="flex items-center gap-1">
 					<button
 						type="button"
@@ -633,6 +632,7 @@ export default function RecentsSidebar() {
 						<Settings className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
 						{m.settings()}
 					</button>
+					<UsageSidebarEntry />
 					<Tooltip>
 						<TooltipTrigger asChild>
 							<button

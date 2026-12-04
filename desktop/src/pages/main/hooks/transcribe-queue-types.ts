@@ -30,6 +30,8 @@ export interface EnqueueItem extends NamedPath {
 
 export interface Job {
 	id: string
+	/** Stable local identity persisted with the article; unrelated to cloudNoteId. */
+	articleId?: string
 	/** Composer lineage for the current session; never saved in the project. */
 	inputId?: string
 	name: string
@@ -62,6 +64,9 @@ export interface Job {
 	seconds?: number
 	/** path of the .vibe.json this job was saved to / loaded from, when persisted */
 	savedPath?: string
+	cloudNoteId?: string
+	/** A newly completed transcription has reached disk in this session. */
+	cloudArchiveReady?: boolean
 	/** true when the job was loaded from the store rather than transcribed in this session */
 	hydrated?: boolean
 	/** Last AI summary of this transcript, when one was made. */
@@ -119,7 +124,11 @@ export interface TranscribeQueue {
 	 * `audioPath` is the media copy kept in the project folder, when it still has one; it becomes the
 	 * job's path so the player keeps working after the original file moved away.
 	 */
-	hydrate: (record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource) => string | null
+	hydrate: (record: TranscriptRecord, savedPath: string, audioPath?: string | null, source?: ProjectSource, select?: boolean, cloudArchiveReady?: boolean) => string | null
+	prepareCloudNote: (jobId: string) => Promise<string>
+	prepareArticleUsage: (jobId: string) => Promise<string | undefined>
+	getCloudProject: (jobId: string) => Job | undefined
+	applyCloudNote: (jobId: string, expected: { title: string; body: string }, next: { title: string; body: string }) => Promise<boolean>
 	/** Inline edit of one segment's text. Persists to the job's saved file when it has one. */
 	updateSegmentText: (jobId: string, segmentIndex: number, text: string) => void
 	/** Rename the visible project and its persisted record, when one exists. */
@@ -132,6 +141,7 @@ export interface TranscribeQueue {
 	setJobThread: (jobId: string, thread: AiThreadEntry[]) => void
 	/** Accept a completed draft only while it still matches the current source. */
 	setJobReadingDraft: (jobId: string, draft: ReadingDraft) => void
+	setJobReadingSpeakerAttribution: (jobId: string, expected: ReadingDraft, value: NonNullable<ReadingDraft['speakerAttribution']>) => boolean
 	setJobReadingAnnotations: (jobId: string, text: string, annotations: ReadingAnnotation[]) => Promise<boolean>
 	setJobNote: (jobId: string, note: NoteDocument | ((job: Job) => NoteDocument)) => Promise<boolean>
 	/** Name one diarized speaker; an empty name restores "Speaker N". Persists like the segment edits. */

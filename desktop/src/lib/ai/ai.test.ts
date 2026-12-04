@@ -230,6 +230,19 @@ describe('text budget and prompts', () => {
 })
 
 describe('CLI IPC client', () => {
+	it('freezes article attribution per client and leaves global requests unattributed', async () => {
+		const one = '11111111-1111-4111-8111-111111111111'
+		const two = '22222222-2222-4222-8222-222222222222'
+		invokeMock.mockResolvedValue('Answer')
+		const first = createClient(connection, one)
+		await Promise.all([first.ask('part 1'), createClient(connection, two).ask('other article')])
+		await first.ask('part 2')
+		await createClient(connection).ask('global test')
+		expect(invokeMock.mock.calls.map(([, args]) => args.request.articleId)).toEqual([one, two, one, undefined])
+		await expect(createClient(connection, '../private').ask('no')).rejects.toMatchObject({ code: 'invalid_request' })
+		expect(invokeMock).toHaveBeenCalledTimes(4)
+	})
+
 	it('sends only the selected CLI snapshot and streams native text without duplicating the final result', async () => {
 		const saved = structuredClone(connection)
 		saved.agents.claude = { executable: '/opt/my claude', model: 'some/model' }

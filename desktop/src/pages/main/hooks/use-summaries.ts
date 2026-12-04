@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { m } from '~/paraglide/messages.js'
-import { appLanguageName, chunkLines, countBodyPlaceholders, createClient, fillPrompt, inputBudgetBytes, utf8Bytes, type AiClient } from '~/lib/ai'
+import { appLanguageName, chunkLines, countBodyPlaceholders, createClient, fillPrompt, inputBudgetBytes, utf8Bytes } from '~/lib/ai'
+import { articleUsageId } from '~/lib/article-identity'
 import { asText } from '~/lib/transcript'
 import { usePreferenceProvider } from '~/providers/preference'
 import type { Job, TranscribeQueue } from './use-transcribe-queue'
@@ -153,7 +154,6 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 	const { connection, tasks } = preference.ai
 	const task = tasks.summary
 	const enabled = task.enabled
-	const client = useMemo<AiClient>(() => createClient(connection), [connection])
 
 	const transcriptOf = useCallback((job: Job) => asText(job.segments, m.speakerPrefix(), job.speakerNames), [])
 	const speakersOf = useCallback((job: Job) => Object.values(job.speakerNames ?? {}).join(', '), [])
@@ -171,6 +171,10 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 			setDraft(job.id, '')
 			setShowSummary(job.id)
 			try {
+				const identity = articleUsageId(queueRef.current, current)
+				const articleId = identity instanceof Promise ? await identity : identity
+				if (controller.signal.aborted) return false
+				const client = createClient(connection, articleId)
 				const values = { language: appLanguageName(), speakers: speakersOf(current) }
 				const frame = fillPrompt(template, { ...values, transcript: '' })
 				const bodyCopies = countBodyPlaceholders(template)
@@ -229,8 +233,7 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 		},
 		[
 			task.prompt,
-			connection.contextTokens,
-			client,
+			connection,
 			transcriptOf,
 			speakersOf,
 			setPendingFor,
@@ -255,6 +258,10 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 			setAskingFor(job.id, true)
 			setAnswerDraft(job.id, '')
 			try {
+				const identity = articleUsageId(queueRef.current, current)
+				const articleId = identity instanceof Promise ? await identity : identity
+				if (controller.signal.aborted) return false
+				const client = createClient(connection, articleId)
 				const prompt = questionPrompt(current, trimmed, transcriptOf(current), connection.contextTokens)
 				let text = ''
 				const result = await client.stream(
@@ -285,7 +292,7 @@ export function useSummaries(queue: TranscribeQueue): Summaries {
 				clearAnswerDraft(job.id)
 			}
 		},
-		[client, connection.contextTokens, transcriptOf, setAskingFor, setAnswerDraft, clearAsking, clearAnswerDraft],
+		[connection, transcriptOf, setAskingFor, setAnswerDraft, clearAsking, clearAnswerDraft],
 	)
 
 	const removeThreadEntry = useCallback((job: Job, index: number) => {

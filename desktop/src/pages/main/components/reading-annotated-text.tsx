@@ -6,6 +6,7 @@ import { Button } from '~/components/ui/button'
 import type { ReadingAnnotation, ReadingAnnotationColor } from '~/lib/reading-annotations'
 import { ReadingAnnotationEngine } from './reading-annotation-engine'
 import { ReadingAnnotationHistory } from './reading-annotation-history'
+import type { ReadingSpeakerLabels } from './reading-speaker-labels'
 import './reading-annotations.css'
 
 const colors: { color: ReadingAnnotationColor; label: string }[] = [
@@ -20,10 +21,11 @@ interface Props {
 	annotations?: ReadingAnnotation[]
 	disabled?: boolean
 	className?: string
+	speakerLabels?: ReadingSpeakerLabels
 	onChange: (annotations: ReadingAnnotation[]) => Promise<boolean>
 }
 
-export default function ReadingAnnotatedText({ text, query, annotations = empty, disabled = false, className, onChange }: Props) {
+export default function ReadingAnnotatedText({ text, query, annotations = empty, disabled = false, className, speakerLabels, onChange }: Props) {
 	const root = useRef<HTMLDivElement>(null)
 	const toolbar = useRef<HTMLDivElement>(null)
 	const engine = useRef<ReadingAnnotationEngine | null>(null)
@@ -44,6 +46,7 @@ export default function ReadingAnnotatedText({ text, query, annotations = empty,
 	}, [text])
 	useLayoutEffect(() => {
 		const current = engine.current!
+		if (current.setSpeakerLabels(speakerLabels)) setTarget(null)
 		if (current.setQuery(query)) setTarget(null)
 		const echo = localEchoes.current.findIndex((entry) => entry.signature === saved)
 		if (echo !== -1) {
@@ -52,7 +55,7 @@ export default function ReadingAnnotatedText({ text, query, annotations = empty,
 			return
 		}
 		if (!localEchoes.current.length && current.restore(JSON.parse(saved) as ReadingAnnotation[])) setTarget(null)
-	}, [text, query, saved])
+	}, [text, query, saved, speakerLabels])
 
 	useEffect(() => {
 		if (disabled) { setTarget(null); return }

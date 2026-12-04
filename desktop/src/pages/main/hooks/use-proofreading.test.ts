@@ -35,6 +35,14 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('bundled proofreading lifecycle', () => {
+	it('passes the stable article identity to every proofreading run', async () => {
+		const articleId = '11111111-1111-4111-8111-111111111111'
+		const value = queue([sample({ articleId })])
+		renderHook(() => useProofreading(value))
+		await waitFor(() => expect(value.setJobReadingDraft).toHaveBeenCalledOnce())
+		expect(mocks.proofread.mock.calls[0][6]).toBe(articleId)
+	})
+
 	it('runs once on completion independently of summary settings and saves the full draft', async () => {
 		const initial = queue([sample({ status: 'running' })])
 		const { rerender } = renderHook(({ value }) => useProofreading(value), { initialProps: { value: initial } })

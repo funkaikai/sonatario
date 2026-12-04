@@ -38,6 +38,22 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('document chat lifecycle', () => {
+	it('cancels while preparing a legacy article ID without sending a model request', async () => {
+		const identity = deferred()
+		const value = queue()
+		value.prepareArticleUsage = vi.fn().mockReturnValue(identity.promise)
+		const { result } = renderHook(() => useTranscriptChat(value))
+		let pending!: Promise<boolean>
+		act(() => { pending = result.current.send(value.jobs[0], '问题') })
+		expect(mocks.createClient).not.toHaveBeenCalled()
+		act(() => result.current.cancel('one'))
+		await act(async () => {
+			identity.resolve('11111111-1111-4111-8111-111111111111')
+			expect(await pending).toBe(false)
+		})
+		expect(mocks.answer).not.toHaveBeenCalled()
+	})
+
 	it('never sends on mount and uses the selected DSH even with Codex configured and automatic summary disabled', async () => {
 		const value = queue()
 		const settings = mocks.preference()
@@ -48,7 +64,7 @@ describe('document chat lifecycle', () => {
 		expect(mocks.createClient).not.toHaveBeenCalled()
 		expect(mocks.answer).not.toHaveBeenCalled()
 		await act(async () => { expect(await result.current.send(value.jobs[0], ' 总结全文 ')).toBe(true) })
-		expect(mocks.createClient).toHaveBeenCalledExactlyOnceWith(settings.ai.connection)
+		expect(mocks.createClient).toHaveBeenCalledExactlyOnceWith(settings.ai.connection, undefined)
 		expect(mocks.createClient.mock.calls[0][0]).not.toBe(settings.ai.connection)
 		expect(settings.ai.connection.agent).toBe('dsh')
 		expect(settings.ai.tasks.summary.enabled).toBe(false)
@@ -124,14 +140,16 @@ describe('document chat lifecycle', () => {
 		await act(async () => { response.resolve('第一篇的回答'); expect(await pending).toBe(true) })
 		expect(value.setJobThread).toHaveBeenCalledExactlyOnceWith('one', [...first.thread!, { question: '问题', answer: '第一篇的回答' }])
 		await act(async () => { expect(await result.current.send(second, '新问题')).toBe(true) })
-		expect(mocks.createClient).toHaveBeenLastCalledWith(settings.ai.connection)
+		expect(mocks.createClient).toHaveBeenLastCalledWith(settings.ai.connection, undefined)
 	})
 
 	it('keeps concurrent document answers, progress and cancellation separate', async () => {
 		const first = deferred()
 		const second = deferred()
 		mocks.answer.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
-		const value = queue([job(), job({ id: 'two', segments: [{ start: 0, stop: 1, text: '第二篇。' }] })])
+		const articleOne = '11111111-1111-4111-8111-111111111111'
+		const articleTwo = '22222222-2222-4222-8222-222222222222'
+		const value = queue([job({ articleId: articleOne }), job({ id: 'two', articleId: articleTwo, segments: [{ start: 0, stop: 1, text: '第二篇。' }] })])
 		const { result } = renderHook(() => useTranscriptChat(value))
 		let one!: Promise<boolean>
 		let two!: Promise<boolean>
@@ -141,6 +159,7 @@ describe('document chat lifecycle', () => {
 		})
 		const a = mocks.answer.mock.calls[0][0]
 		const b = mocks.answer.mock.calls[1][0]
+		expect(mocks.createClient.mock.calls.map(([, articleId]) => articleId)).toEqual([articleOne, articleTwo])
 		act(() => { a.onText('第一篇草稿'); b.onText('第二篇草稿'); b.onProgress({ done: 2, total: 3 }) })
 		expect(result.current.runs.one).toMatchObject({ draft: '第一篇草稿', pending: true })
 		expect(result.current.runs.two).toMatchObject({ draft: '第二篇草稿', pending: true, progress: { done: 2, total: 3 } })

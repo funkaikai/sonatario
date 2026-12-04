@@ -126,6 +126,22 @@ beforeEach(() => {
 })
 
 describe('personal note persistence', () => {
+	it('retains article identity through saving, edits and rename without claiming legacy history', async () => {
+		const articleId = '11111111-1111-4111-8111-111111111111'
+		const saved = await saveTranscript({ articleId, name: 'Article', sourcePath: '', segments, createdAt })
+		expect((await readTranscript(saved!.recordPath))?.articleId).toBe(articleId)
+		await updateTranscriptContent(saved!.recordPath, { summary: 'Summary' })
+		const renamed = await renameTranscript(saved!.recordPath, 'New title')
+		expect((await readTranscript(renamed!.path))?.articleId).toBe(articleId)
+		expect(await updateTranscriptContent(renamed!.path, { articleId: '22222222-2222-4222-8222-222222222222' })).toBe(false)
+		const legacy = { ...(await readTranscript(renamed!.path))! }
+		delete legacy.articleId
+		disk.files.set(renamed!.path, JSON.stringify(legacy))
+		expect((await readTranscript(renamed!.path))?.articleId).toBeUndefined()
+		expect(await updateTranscriptContent(renamed!.path, { articleId })).toBe(true)
+		expect((await readTranscript(renamed!.path))?.articleId).toBe(articleId)
+	})
+
 	it('adds a note to an old project without changing original evidence and retains it through rename', async () => {
 		const saved = await saveTranscript({ name: 'Original', sourcePath: '', createdAt, segments })
 		const path = saved!.recordPath
@@ -342,6 +358,18 @@ describe('reading drafts', () => {
 		const record = await readTranscript(saved!.recordPath)
 		expect(record?.readingDraft).toEqual(readingDraft)
 		expect(record?.segments).toEqual(segments)
+	})
+
+	it('round-trips speaker attributions as separate reading draft metadata', async () => {
+		const spoken = [{ ...segments[0], speaker: 0 }]
+		const attributed: ReadingDraft = { ...readingDraft, source: readingSource(spoken), speakerAttribution: {
+			candidates: [], roles: [], unassignedCandidates: [], unresolvedSpeakers: [0], unattributedSegmentCount: 0, confirmedNames: { 0: 'Alice' },
+		} }
+		const saved = await saveTranscript({ name: 'Draft', sourcePath: '/input.wav', segments: spoken, readingDraft: attributed, createdAt })
+		const record = await readTranscript(saved!.recordPath)
+		expect(record?.readingDraft).toEqual(attributed)
+		expect(record?.segments).toEqual(spoken)
+		expect(record?.speakerNames).toBeUndefined()
 	})
 
 	it('keeps old records compatible and ignores malformed or stale draft data', async () => {

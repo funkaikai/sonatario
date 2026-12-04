@@ -5,14 +5,15 @@ import {
 } from '~/lib/personal-workspace'
 import { mutatePersonalWorkspace, readPersonalWorkspace } from '~/lib/personal-workspace-store'
 
-export type PersonalWorkspaceSection = 'inbox' | 'note' | 'actions' | null
+type PersonalWorkspaceTab = 'inbox' | 'actions' | 'usage'
+export type PersonalWorkspaceSection = PersonalWorkspaceTab | 'note' | null
 export interface PersonalWorkspaceNavigation {
 	data: WorkspaceData
 	loading: boolean
 	error: string
 	reload: () => Promise<void>
 	section: PersonalWorkspaceSection
-	show: (section: 'inbox' | 'actions') => void
+	show: (section: PersonalWorkspaceTab) => void
 	close: () => void
 	selectedNoteId: string | null
 	openNote: (id: string) => void
@@ -82,7 +83,7 @@ export function PersonalWorkspaceProvider({ children, initialSection = null }: {
 		const task = toggledActionTask(current, id)
 		return { data: { ...current, tasks: current.tasks.map((item) => item.id === id ? task : item) }, result: undefined }
 	}), [change])
-	const show = useCallback((next: 'inbox' | 'actions') => setSection(next), [])
+	const show = useCallback((next: PersonalWorkspaceTab) => setSection(next), [])
 	const close = useCallback(() => setSection(null), [])
 	const openNote = useCallback((id: string) => { setSelectedNoteId(id); setSection('note') }, [])
 	return <PersonalWorkspaceContext.Provider value={{ data, loading, error, reload, section, show, close, selectedNoteId, openNote,

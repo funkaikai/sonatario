@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseReadingAnnotations, type ReadingAnnotation } from '~/lib/reading-annotations'
 import ReadingAnnotatedText from './reading-annotated-text'
 import { ReadingAnnotationEngine } from './reading-annotation-engine'
+import { readingSpeakerLabels } from './reading-speaker-labels'
 
 const mocks = vi.hoisted(() => ({ error: vi.fn() }))
 vi.mock('sonner', () => ({ toast: mocks }))
@@ -31,6 +32,30 @@ function select(root: HTMLElement, start = 4, end = 8) {
 }
 
 describe('web-highlighter integration', () => {
+	it('keeps canonical offsets across speaker labels, search rebuilds and display-name changes', () => {
+		const source = '[发言人 1] 第一位说话。\n\n[发言人 2] 第二位说话。'
+		const segments = [{ start: 0, stop: 1, text: '第一位说话。', speaker: 0 }, { start: 1, stop: 2, text: '第二位说话。', speaker: 1 }]
+		const root = document.createElement('div'); document.body.append(root)
+		const engine = new ReadingAnnotationEngine(root, source, '', readingSpeakerLabels(segments, undefined))
+		const [first, second] = root.querySelectorAll('p')
+		const range = document.createRange()
+		range.setStart(first.querySelector('.vibe-reading-speaker-source')!.firstChild!, 1)
+		range.setEnd(second.lastChild!, 2)
+		const marks = engine.apply(range, { color: 'red' })!
+		expect(marks).toHaveLength(1)
+		expect(marks[0]).toMatchObject({ text: '发言人 1] 第一位说话。[发言人 2] 第二',
+			startMeta: { parentTagName: 'P', parentIndex: 0, textOffset: 1 }, endMeta: { parentTagName: 'P', parentIndex: 1, textOffset: 10 },
+		})
+		expect(parseReadingAnnotations(marks, source)).toEqual(marks)
+		engine.setQuery('第二')
+		engine.setSpeakerLabels(readingSpeakerLabels(segments, { 0: '张三' }))
+		expect(first.querySelector('[data-reading-speaker]')?.getAttribute('data-reading-speaker')).toBe('张三：')
+		expect([...root.querySelectorAll('[data-reading-color="red"]')].map((node) => node.textContent).join('')).toBe(marks[0].text)
+		expect(root.querySelector('.vibe-reading-search')?.textContent).toBe('第二')
+		expect(root.textContent).toBe(source.replace('\n\n', ''))
+		engine.dispose()
+	})
+
 	it('creates, persists and restores a cross-paragraph highlight without changing text', () => {
 		const root = document.createElement('div'); document.body.append(root)
 		const engine = new ReadingAnnotationEngine(root, text, '')

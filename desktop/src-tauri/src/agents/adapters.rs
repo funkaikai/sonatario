@@ -9,7 +9,7 @@ use tokio::process::Command;
 
 #[path = "dsh.rs"]
 mod dsh;
-pub(super) use dsh::{inspect_dsh, prepare_dsh, resolve_dsh};
+pub(super) use dsh::{inspect_dsh, prepare_dsh, resolve_dsh, DEFAULT_MODEL as DSH_DEFAULT_MODEL};
 
 pub fn check_gemini_management() -> Result<(), AgentError> {
     // The CLI's override replaces system settings; never hide existing administrator settings.

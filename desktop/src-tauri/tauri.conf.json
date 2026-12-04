@@ -2,7 +2,7 @@
 	"$schema": "./gen/schemas/desktop-schema.json",
 	"productName": "Sonatario",
 	"mainBinaryName": "Sonatario",
-	"version": "3.2.2",
+	"version": "3.3.0",
 	"identifier": "com.funkaikai.vibe-qwen",
 	"app": {
 		"macOSPrivateApi": true,
@@ -30,7 +30,10 @@
 		"active": true,
 		"targets": ["nsis", "deb", "rpm", "dmg", "app"],
 		"createUpdaterArtifacts": false,
-		"resources": { "../../docs/COURSE2MD_NOTICE.md": "licenses/course2md-MIT.md" },
+		"resources": {
+			"../../docs/COURSE2MD_NOTICE.md": "licenses/course2md-MIT.md",
+			"../../docs/AGENT_USAGE_NOTICE.md": "licenses/agent-usage.md"
+		},
 		"icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
 		"externalBin": ["binaries/vibe-server"]
 	},

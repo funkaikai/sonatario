@@ -115,8 +115,51 @@ fn opencode_accepts_blocks_and_requires_successful_finish() {
 }
 
 #[test]
+fn usage_follows_terminal_counts_and_does_not_change_the_answer() {
+    let mut parser = Protocol::new(AgentId::Claude);
+    for line in [
+        r#"{"type":"system","subtype":"init","model":"claude-fixture"}"#,
+        r#"{"type":"assistant","message":{"id":"a","usage":{"input_tokens":11,"output_tokens":2},"content":[{"type":"text","text":"Answer"}]}}"#,
+        r#"{"type":"result","subtype":"success","usage":{"input_tokens":20,"output_tokens":5,"cache_read_input_tokens":7}}"#,
+    ] {
+        parser.line(line).unwrap();
+    }
+    let (answer, usage) = parser.finish_with_usage("", None).unwrap();
+    assert_eq!(answer, "Answer");
+    assert_eq!(usage.model.as_deref(), Some("claude-fixture"));
+    assert_eq!(usage.counts.unwrap().total_tokens, Some(32));
+}
+
+#[test]
+fn dsh_usage_deduplicates_steps_and_never_reports_incomplete_totals() {
+    for (last_step, expected) in [
+        (
+            r#"{"type":"status","phase":"step_end","turn":1,"step":2,"usage":{"inputTokens":2,"outputTokens":3,"totalTokens":5}}"#,
+            Some(17),
+        ),
+        (r#"{"type":"status","phase":"step_end","turn":1,"step":2}"#, None),
+    ] {
+        let mut parser = Protocol::new(AgentId::Dsh);
+        let first_step = r#"{"type":"status","phase":"step_end","turn":1,"step":1,"usage":{"inputTokens":9,"outputTokens":3,"totalTokens":12}}"#;
+        for line in [
+            first_step,
+            first_step,
+            last_step,
+            r#"{"type":"status","phase":"turn_end","reason":{"kind":"completed"}}"#,
+            r#"{"type":"final","text":"Answer"}"#,
+        ] {
+            parser.line(line).unwrap();
+        }
+        let (_, usage) = parser.finish_with_usage("", Some("deepseek-fixture")).unwrap();
+        assert_eq!(usage.model.as_deref(), Some("deepseek-fixture"));
+        assert_eq!(usage.counts.and_then(|counts| counts.total_tokens), expected);
+    }
+}
+
+#[test]
 fn request_validation_keeps_cli_arguments_and_resource_limits_bounded() {
     let request = |model: &str| AgentRequest {
+        article_id: None,
         request_id: "test-1".into(),
         agent: AgentId::Claude,
         executable: String::new(),
@@ -314,6 +357,7 @@ async fn local_smoke() {
     let id = std::env::var("VIBE_AGENT_SMOKE").expect("set VIBE_AGENT_SMOKE to claude, codex, gemini or opencode");
     let agent: AgentId = serde_json::from_value(serde_json::Value::String(id)).expect("unsupported Agent ID");
     let request = AgentRequest {
+        article_id: None,
         request_id: "local-smoke".into(),
         agent,
         executable: String::new(),
@@ -323,7 +367,7 @@ async fn local_smoke() {
     };
     let result = super::execute(&request, &Cancellation::default(), &AgentState::default(), None, |_| Ok(())).await;
     match result {
-        Ok(text) => {
+        Ok((text, _)) => {
             let ok = text.trim() == "OK";
             eprintln!("{agent:?}: ok={ok}");
             assert!(ok, "CLI did not return the expected fixed response");
@@ -346,17 +390,31 @@ async fn local_reading_smoke() {
         "target": "大家好，啊，我们今天聊转录校对。不要把每二十秒当成一个自然段。原始文稿有三个例子，预算是 120 元，不是 210 元。下周四再核对一次，先不发布。这就是今天的安排。"
     });
     let request = AgentRequest {
+        article_id: None,
         request_id: "local-reading-smoke".into(), agent, executable: String::new(), model: String::new(),
         prompt: format!("{}\n\n执行内置规则 transcript-proofread，规则版本 1.0.0。这是第 1 / 1 块。必须按返回协议提交本块完整结果。\n转录数据（JSON）：\n{data}", rules.trim()),
         timeout_ms: 120_000,
     };
     let result = super::execute(&request, &Cancellation::default(), &AgentState::default(), None, |_| Ok(())).await;
-    let raw = result.unwrap_or_else(|error| panic!("CLI proofreading failed: {}", error.code));
+    let (raw, _) = result.unwrap_or_else(|error| panic!("CLI proofreading failed: {}", error.code));
     let value: serde_json::Value = serde_json::from_str(raw.trim()).expect("CLI must return complete JSON");
     assert_eq!(value["continuesPrevious"], false);
     let text = value["text"].as_str().expect("CLI must return text");
-    for required in ["大家好", "二十秒", "三个例子", "120", "不是", "210", "周四", "不发布", "今天的安排"] {
-        assert!(text.contains(required), "CLI did not preserve required synthetic transcript detail");
+    for required in [
+        "大家好",
+        "二十秒",
+        "三个例子",
+        "120",
+        "不是",
+        "210",
+        "周四",
+        "不发布",
+        "今天的安排",
+    ] {
+        assert!(
+            text.contains(required),
+            "CLI did not preserve required synthetic transcript detail"
+        );
     }
     assert!(!text.contains("00:00"));
     assert!(!text.contains("##"));

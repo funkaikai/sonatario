@@ -5,7 +5,9 @@ import { readingSource, READING_SKILL_VERSION } from '~/lib/ai/reading-draft'
 import type { Job } from '../hooks/transcribe-queue-types'
 import TranscriptInfo from './transcript-info'
 
-const mocks = vi.hoisted(() => ({ open: vi.fn(), copy: vi.fn(), error: vi.fn() }))
+const mocks = vi.hoisted(() => ({ open: vi.fn(), copy: vi.fn(), error: vi.fn(), usage: vi.fn() }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.usage }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: mocks.open }))
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: mocks.copy }))
 vi.mock('sonner', () => ({ toast: { error: mocks.error } }))
@@ -24,6 +26,20 @@ function details() {
 }
 
 describe('transcript information', () => {
+	it('shows usage scoped to the article and clears old counts when opening an article without a usage identity', async () => {
+		const articleId = '4a986127-d1dc-4578-8702-9f961d35ad89'
+		mocks.usage.mockResolvedValue({ dsh: { recordedRequests: 1, unreportedRequests: 0, totals: { totalTokens: 1_500 }, latest: null } })
+		const view = render(<TranscriptInfo job={job({ articleId })} />)
+		const button = await screen.findByRole('button', { name: '本篇用量 1.5K tokens' })
+		expect(button.getAttribute('title')).toBe('1,500 tokens')
+		fireEvent.click(button)
+		expect(within(screen.getByRole('dialog', { name: '本篇 Token 用量' })).getByTitle('1,500 tokens').textContent).toBe('1.5K')
+		expect(mocks.usage.mock.calls.every((call) => call.length === 2 && call[0] === 'read_agent_usage' && call[1].articleId === articleId)).toBe(true)
+		view.rerender(<TranscriptInfo job={job({ id: 'old-article' })} />)
+		expect(screen.getByText('本篇暂无 Agent 用量记录。')).toBeTruthy()
+		expect(screen.queryByText('1.5K tokens')).toBeNull()
+	})
+
 	it.each(['bilibili', 'youtube'] as const)('shows the saved %s manual subtitle origin and its quality boundary', (platform) => {
 		render(<TranscriptInfo job={job({ modelPath: '/models/ggml-wrong.bin', language: 'auto',
 			transcriptionSource: { provider: 'subtitle', model: 'platform-manual', platform, language: 'zh', kind: 'manual', validation: 'structural-v1' } })} />)

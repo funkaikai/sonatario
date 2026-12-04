@@ -1,5 +1,9 @@
 //! Parse only assistant text. Diagnostics and tool output never become task results.
-use super::types::{AgentError, AgentId};
+use super::{
+    types::{AgentError, AgentId},
+    usage_collector::UsageCollector,
+    usage_types::RequestUsage,
+};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -10,6 +14,7 @@ pub struct Protocol {
     failed: bool,
     partial: bool,
     seen: HashSet<String>,
+    usage: UsageCollector,
 }
 
 impl Protocol {
@@ -21,6 +26,7 @@ impl Protocol {
             failed: false,
             partial: false,
             seen: HashSet::new(),
+            usage: UsageCollector::default(),
         }
     }
 
@@ -40,6 +46,7 @@ impl Protocol {
         if self.failed {
             return Err(classify_failure(&value.to_string()));
         }
+        self.usage.observe(self.agent, kind, &value);
         if let Some(piece) = piece.filter(|text| !text.is_empty()) {
             if self.text.len().saturating_add(piece.len()) > 2_097_152 {
                 return Err(AgentError::new("output_limit", "Agent 输出超过大小限制。"));
@@ -174,6 +181,15 @@ impl Protocol {
             return Err(AgentError::new("empty_result", "Agent 未返回文本，请检查登录和模型配置。"));
         }
         Ok(self.text.trim().into())
+    }
+
+    pub(super) fn finish_with_usage(
+        mut self,
+        model: &str,
+        default_model: Option<&str>,
+    ) -> Result<(String, RequestUsage), AgentError> {
+        let usage = std::mem::take(&mut self.usage).finish(model, default_model);
+        self.finish().map(|text| (text, usage))
     }
 }
 

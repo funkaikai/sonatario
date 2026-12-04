@@ -30,6 +30,8 @@ import { useProofreading, type Proofreading } from './hooks/use-proofreading'
 import { useIllustratedNotes } from './hooks/use-illustrated-notes'
 import { useTranscriptChat, type TranscriptChat } from './hooks/use-transcript-chat'
 import { useTranscribeQueue, type TranscribeQueue } from './hooks/use-transcribe-queue'
+import { useCloudNoteSync } from './hooks/use-cloud-note-sync'
+import { CloudNotesOnboarding } from './components/cloud-notes-onboarding'
 
 export type SessionMode = 'idle' | 'working' | 'done'
 export type IdlePanel = 'none' | 'record' | 'link'
@@ -87,6 +89,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const summaries = useSummaries(queue)
 	const proofreading = useProofreading(queue)
 	const illustrations = useIllustratedNotes(queue)
+	useCloudNoteSync(queue, preference.projectsPath, illustrations)
 	const chat = useTranscriptChat(queue)
 	const composer = useMediaComposer(preference, queue)
 	const [panel, setPanel] = useState<IdlePanel>('none')
@@ -211,7 +214,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					return
 				}
 
-				const jobId = hydrate(record, saved.recordPath, saved.mediaPath, 'record')
+				const jobId = hydrate(record, saved.recordPath, saved.mediaPath, 'record', true, isRealtime && !error && record.segments.length > 0)
 				setPanel('none')
 				notifyTranscriptsChanged()
 				if (error) toast.warning('实时转录未完整完成', { description: error, position: 'bottom-center' })
@@ -389,5 +392,5 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[mode, queue, composer, busy, inputBusy, summaries, proofreading, illustrations, chat, preference, dragging, panel, recording, savingRecording, recordingShortcut.realtime, recordElapsed, link, collectingFolder, browse, startNew, resumeInput],
 	)
 
-	return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+	return <SessionContext.Provider value={value}><CloudNotesOnboarding />{children}</SessionContext.Provider>
 }

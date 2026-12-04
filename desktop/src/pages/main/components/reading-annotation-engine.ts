@@ -1,5 +1,6 @@
 import Highlighter from 'web-highlighter'
 import { createReadingAnnotationParser, readingParagraphs, type ReadingAnnotation, type ReadingAnnotationColor } from '~/lib/reading-annotations'
+import { renderReadingSpeakerLabels, type ReadingSpeakerLabels } from './reading-speaker-labels'
 
 type MarkStyle = { color?: ReadingAnnotationColor; bold?: boolean }
 const sameAnchor = (a: ReadingAnnotation, b: ReadingAnnotation) => a.text === b.text
@@ -18,13 +19,13 @@ export class ReadingAnnotationEngine {
 	private searchByParagraph = new Map<number, string[]>()
 	private query = ''
 
-	constructor(private root: HTMLElement, text: string, query: string) {
+	constructor(private root: HTMLElement, text: string, query: string, private speakerLabels?: ReadingSpeakerLabels) {
 		this.content = readingParagraphs(text)
 		this.parse = createReadingAnnotationParser(text)
 		this.paragraphs = this.content.map((text) => {
 			const paragraph = document.createElement('p')
 			paragraph.className = 'whitespace-pre-wrap'
-			paragraph.textContent = text
+			renderReadingSpeakerLabels(paragraph, text, speakerLabels)
 			return paragraph
 		})
 		this.root.replaceChildren(...this.paragraphs)
@@ -33,6 +34,14 @@ export class ReadingAnnotationEngine {
 	}
 
 	get marks(): ReadingAnnotation[] { return this.annotations }
+
+	setSpeakerLabels(labels?: ReadingSpeakerLabels) {
+		if (labels === this.speakerLabels) return false
+		const changed = Boolean(this.speakerLabels?.size || labels?.size)
+		this.speakerLabels = labels
+		if (changed) this.rebuild(new Set(this.paragraphs.keys()))
+		return changed
+	}
 
 	/** Style changes never recreate text nodes; geometry changes only rebuild related paragraphs. */
 	restore(annotations: ReadingAnnotation[]) {
@@ -69,7 +78,11 @@ export class ReadingAnnotationEngine {
 	}
 
 	apply(range: Range, style: MarkStyle): ReadingAnnotation[] | null {
-		const source = this.highlighter.fromRange(range, { selection: 'clear' })
+		const start = this.speakerLabels?.size ? this.anchor(range.startContainer, range.startOffset) : undefined
+		const end = start ? this.anchor(range.endContainer, range.endOffset) : undefined
+		const source = start && end
+			? this.addParagraphMark(range, start, end)
+			: this.highlighter.fromRange(range, { selection: 'clear' })
 		if (!source) return null
 		const [created] = this.parse([{ ...source, ...style }])
 		if (!created) { this.rebuild(new Set(this.paragraphs.keys()), [source.id]); return null }
@@ -121,6 +134,24 @@ export class ReadingAnnotationEngine {
 
 	dispose() { this.highlighter.dispose() }
 
+	private anchor(node: Node, offset: number) {
+		const parent = (node instanceof Element ? node : node.parentElement)?.closest('p')
+		const parentIndex = parent ? this.paragraphs.indexOf(parent) : -1
+		if (!parent || parentIndex < 0) return undefined
+		const prefix = document.createRange()
+		prefix.selectNodeContents(parent)
+		prefix.setEnd(node, offset)
+		return { parentTagName: 'P', parentIndex, textOffset: prefix.toString().length }
+	}
+
+	private addParagraphMark(range: Range, start: ReadingAnnotation['startMeta'], end: ReadingAnnotation['endMeta']) {
+		// Speaker spans preserve the source text, and stored anchors still belong to the enclosing paragraphs.
+		const text = range.toString()
+		if (!text) return null
+		window.getSelection()?.removeAllRanges()
+		return this.highlighter.fromStore(start, end, text, crypto.randomUUID())
+	}
+
 	private setMarks(marks: ReadingAnnotation[]) {
 		this.annotations = marks
 		this.markIndex = new Map(marks.map((mark, order) => [mark.id, { mark, order }]))
@@ -156,7 +187,7 @@ export class ReadingAnnotationEngine {
 				this.searchIds.delete(id)
 			}
 			this.searchByParagraph.delete(index)
-			this.paragraphs[index].textContent = this.content[index]
+			renderReadingSpeakerLabels(this.paragraphs[index], this.content[index], this.speakerLabels)
 		}
 		for (const mark of affected) this.highlighter.fromStore(mark.startMeta, mark.endMeta, mark.text, mark.id)
 		this.highlightSearch(dirty)

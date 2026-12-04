@@ -17,6 +17,21 @@
 .dark .vibe-reading-mark[data-reading-color='pink'] { color: #f4a3d0; }
 .vibe-reading-search { outline: 1px solid #d59b19; background-color: #fef0a5; }
 .dark .vibe-reading-search { background-color: #6d571d; }
+.vibe-reading-speaker-source { display: none; }
+.vibe-reading-speaker[data-reading-speaker]:not([data-reading-speaker=''])::before {
+	content: attr(data-reading-speaker);
+	font-weight: 600;
+	margin-inline-end: 0.16em;
+}
+.vibe-reading-speaker-subdued::before {
+	color: var(--muted-foreground);
+	font-size: 0.88em;
+}
+.vibe-reading-speaker:not([data-reading-speaker='']):has(.vibe-reading-search)::before {
+	outline: 1px solid #d59b19;
+	background-color: #fef0a5;
+}
+.dark .vibe-reading-speaker:not([data-reading-speaker='']):has(.vibe-reading-search)::before { background-color: #6d571d; }
 .vibe-reading-toolbar {
 	position: fixed;
 	user-select: none;

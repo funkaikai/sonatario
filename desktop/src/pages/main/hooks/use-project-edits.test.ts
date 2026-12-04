@@ -75,6 +75,24 @@ beforeEach(() => {
 })
 
 describe('project edit persistence', () => {
+	it('serializes first article identity before AI work and reuses it for concurrent tasks', async () => {
+		const { edits, jobsRef } = setup()
+		const [first, second] = await Promise.all([edits.prepareArticleUsage('job'), edits.prepareArticleUsage('job')])
+		expect(first).toMatch(/^[0-9a-f-]{36}$/u)
+		expect(second).toBe(first)
+		expect(jobsRef.current[0].articleId).toBe(first)
+		expect(store.records.get(initialPath)?.articleId).toBe(first)
+		expect(store.write).toHaveBeenCalledOnce()
+	})
+
+	it('does not publish persistent article attribution if a legacy project write fails', async () => {
+		const { edits, jobsRef } = setup()
+		store.write.mockResolvedValueOnce(false)
+		expect(await edits.prepareArticleUsage('job')).toBeUndefined()
+		expect(jobsRef.current[0].articleId).toBeUndefined()
+		expect(store.records.get(initialPath)?.articleId).toBeUndefined()
+	})
+
 	it('derives consecutive collected answers from the newest note inside the serialized lane', async () => {
 		const { edits, jobsRef } = setup()
 		const original = createNote(jobsRef.current[0], '我的笔记', [])
@@ -326,6 +344,20 @@ describe('project edit persistence', () => {
 		expect(jobsRef.current[0].readingDraft?.text).toBe(readingDraft.text)
 		expect(await edits.setJobReadingAnnotations('job', readingDraft.text, [])).toBe(true)
 		expect(store.records.get(renamedPath)?.readingDraft?.annotations).toBeUndefined()
+	})
+
+	it('applies speaker attribution to a previewed draft and keeps newly added marks', async () => {
+		const { edits, jobsRef, flush } = setup()
+		const previewed = draft(jobsRef.current[0])
+		edits.setJobReadingDraft('job', previewed)
+		await flush()
+		const marking = edits.setJobReadingAnnotations('job', previewed.text, [annotation])
+		const attribution = { candidates: [], roles: [], unassignedCandidates: [], unresolvedSpeakers: [], unattributedSegmentCount: 0, confirmedNames: { 0: 'Alice' } }
+		expect(edits.setJobReadingSpeakerAttribution('job', previewed, attribution)).toBe(true)
+		expect(await marking).toBe(true)
+		await flush()
+		expect(store.records.get(initialPath)?.readingDraft).toEqual({ ...previewed, annotations: [annotation], speakerAttribution: attribution })
+		expect(edits.setJobReadingSpeakerAttribution('job', previewed, attribution)).toBe(false)
 	})
 
 	it('rejects an old queued selection after the draft is regenerated', async () => {

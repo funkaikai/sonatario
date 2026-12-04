@@ -13,6 +13,7 @@ import { getFriendlyModelName } from '~/lib/model'
 import { parseTranscriptionSource } from '~/lib/transcription-source'
 import { publicSourceUrl } from '~/lib/transcripts-store'
 import type { Job } from '../hooks/transcribe-queue-types'
+import ArticleAgentUsage from './article-agent-usage'
 
 function filename(path: string) {
 	return path.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || ''
@@ -107,9 +108,10 @@ export default function TranscriptInfo({ job }: { job: Job }) {
 				className="inline-flex shrink-0 items-center gap-1.5 rounded-md py-1 text-foreground/75 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
 				<Link2 aria-hidden className="h-3.5 w-3.5" />原文 · {source}<ExternalLink aria-hidden className="h-3 w-3" />
 			</button> : <span className="inline-flex items-center gap-1.5"><SourceIcon aria-hidden className="h-3.5 w-3.5" />{source}</span>}
+			{job.status === 'done' && <ArticleAgentUsage articleId={job.articleId} />}
 			<Popover open={open} onOpenChange={setOpen}>
 				<PopoverTrigger asChild>
-					<Button type="button" variant="ghost" size="sm" className="ms-auto h-7 shrink-0 gap-1.5 rounded-full border border-border/50 bg-muted/40 px-2.5 text-xs font-normal text-foreground/75 hover:bg-muted data-[state=open]:bg-muted">
+					<Button type="button" variant="ghost" size="sm" className={`${job.status === 'done' ? '' : 'ms-auto'} h-7 shrink-0 gap-1.5 rounded-full border border-border/50 bg-muted/40 px-2.5 text-xs font-normal text-foreground/75 hover:bg-muted data-[state=open]:bg-muted`}>
 						<FileText aria-hidden className="h-3.5 w-3.5" />基本信息
 					</Button>
 				</PopoverTrigger>

@@ -1,5 +1,6 @@
 import { useMemo, type RefObject } from 'react'
 import { validReadingDraft, type ReadingDraft } from '~/lib/ai/reading-draft'
+import { parseReadingSpeakerAttribution, type ReadingSpeakerAttribution } from '~/lib/ai/reading-speaker-attribution'
 import { parseReadingAnnotations, type ReadingAnnotation } from '~/lib/reading-annotations'
 import type { Segment, SpeakerNames } from '~/lib/transcript'
 import {
@@ -14,7 +15,9 @@ import {
 import type { Preference } from '~/providers/preference'
 import type { Job } from './transcribe-queue-types'
 import type { TranscriptionSource } from '~/lib/transcription-source'
-import { parseNote, type NoteDocument } from '~/lib/notes'
+import { createNote, noteText, parseNote, type NoteDocument } from '~/lib/notes'
+import { projectDisplayName } from '~/lib/project-name'
+import { noteEditorDraft, noteDraftSaving } from '../components/note-editor-state'
 
 /** Re-read the live title after every rename so slow disk I/O cannot restore a stale draft. */
 export async function reconcileProjectName(
@@ -65,9 +68,12 @@ export function createProjectEdits({ jobsRef, preferenceRef, patch }: ProjectEdi
 	const writeCurrent = async (id: string, transcription?: { modelPath: string | null; language: string; transcriptionSource?: TranscriptionSource }, refreshRecents = true) => {
 		const job = find(id)
 		if (!job?.savedPath) return false
+		const articleId = job.articleId ?? crypto.randomUUID()
 		if (
 			await updateTranscriptContent(job.savedPath, {
 				segments: job.segments,
+				articleId,
+				...(job.cloudNoteId ? { cloudNoteId: job.cloudNoteId } : {}),
 				speakerNames: job.speakerNames,
 				summary: job.summary,
 				thread: job.thread,
@@ -77,6 +83,7 @@ export function createProjectEdits({ jobsRef, preferenceRef, patch }: ProjectEdi
 				...transcription,
 			})
 		) {
+			if (!job.articleId) patch(id, { articleId })
 			if (job.note && find(id)?.note === job.note) patch(id, { noteUnsaved: false })
 			if (refreshRecents) notifyTranscriptsChanged()
 			return true
@@ -86,6 +93,15 @@ export function createProjectEdits({ jobsRef, preferenceRef, patch }: ProjectEdi
 
 	const saveJob = (id: string, transcription?: { modelPath: string | null; language: string; transcriptionSource?: TranscriptionSource }) =>
 		serializeProjectOperation(id, () => writeCurrent(id, transcription))
+	const prepareArticleUsage = (id: string) => serializeProjectOperation(id, async () => {
+		const job = find(id)
+		if (!job) return undefined
+		if (job.articleId) return job.articleId
+		const articleId = crypto.randomUUID()
+		if (job.savedPath && !await updateTranscriptContent(job.savedPath, { articleId })) return undefined
+		patch(id, { articleId })
+		return articleId
+	})
 
 	/** Edits update the screen immediately; disk writes always resolve the newest path and fields. */
 	const edit = (id: string, changes: Partial<Job>) => {
@@ -95,7 +111,10 @@ export function createProjectEdits({ jobsRef, preferenceRef, patch }: ProjectEdi
 
 	const publishProject = async (job: Job, segments: Segment[], current: Preference, moveSourceMedia: boolean) => {
 		const createdAt = job.createdAt ? new Date(job.createdAt) : undefined
+		const articleId = find(job.id)?.articleId ?? crypto.randomUUID()
+		patch(job.id, { articleId })
 		const saved = await saveTranscript({
+			articleId,
 			name: job.name,
 			sourcePath: job.path,
 			createdAt: createdAt && Number.isFinite(createdAt.getTime()) ? createdAt : undefined,
@@ -143,28 +162,51 @@ export function createProjectEdits({ jobsRef, preferenceRef, patch }: ProjectEdi
 		edit(id, { segments: job.segments.map((item, index) => (index === segmentIndex ? { ...item, speaker } : item)), readingDraft: undefined })
 	}
 
-	const renameJob = (id: string, name: string) => {
+	const renameJobInLane = async (id: string, name: string) => {
 		const next = name.trim()
-		if (!next) return Promise.resolve(false)
-		return serializeProjectOperation(id, async () => {
-			const job = find(id)
-			if (!job) return false
-			if (!job.savedPath) {
-				patch(id, { name: next })
-				return true
-			}
-			const renamed = await renameTranscript(job.savedPath, next)
-			if (!renamed) return false
-			const latest = find(id)
-			patch(id, {
-				...(latest?.name === job.name || latest?.name === next ? { name: next } : {}),
-				savedPath: renamed.path,
-				path: renamed.mediaPath ?? job.path,
-			})
-			notifyTranscriptsChanged()
+		const job = find(id)
+		if (!next || !job) return false
+		if (!job.savedPath) {
+			patch(id, { name: next })
 			return true
+		}
+		const renamed = await renameTranscript(job.savedPath, next)
+		if (!renamed) return false
+		const latest = find(id)
+		patch(id, {
+			...(latest?.name === job.name || latest?.name === next ? { name: next } : {}),
+			savedPath: renamed.path,
+			path: renamed.mediaPath ?? job.path,
 		})
+		notifyTranscriptsChanged()
+		return true
 	}
+	const renameJob = (id: string, name: string) => serializeProjectOperation(id, () => renameJobInLane(id, name))
+	const prepareCloudNote = (id: string) => serializeProjectOperation(id, async () => {
+		const job = find(id)
+		if (!job || job.status !== 'done' || !job.segments.length || job.noteUnsaved || noteEditorDraft(id) || noteDraftSaving(id)) throw new Error('请先结束编辑并保存转录。')
+		if (job.cloudNoteId && job.savedPath) return job.cloudNoteId
+		const cloudNoteId = job.cloudNoteId ?? crypto.randomUUID()
+		patch(id, { cloudNoteId })
+		const saved = job.savedPath ? await writeCurrent(id) : await publishProject(job, job.segments, preferenceRef.current, false)
+		if (!saved) {
+			if (find(id)?.cloudNoteId === cloudNoteId) patch(id, { cloudNoteId: job.cloudNoteId })
+			throw new Error('转录尚未保存到本机。')
+		}
+		return cloudNoteId
+	})
+	const applyCloudNote = (id: string, expected: { title: string; body: string }, next: { title: string; body: string }) => serializeProjectOperation(id, async () => {
+		const job = find(id)
+		if (!job?.savedPath || job.status !== 'done' || job.noteUnsaved || noteEditorDraft(id) || noteDraftSaving(id)
+			|| projectDisplayName(job.name) !== expected.title || noteText(job).replace(/\r\n?/gu, '\n') !== expected.body) return false
+		const note = next.body !== expected.body ? createNote(job, next.body, job.note?.tags ?? []) : undefined
+		if (next.title !== expected.title && (projectDisplayName(next.title) !== next.title || !await renameJobInLane(id, next.title))) return false
+		const latest = find(id)
+		if (!latest || noteEditorDraft(id) || noteDraftSaving(id) || latest.note !== job.note || latest.noteUnsaved) return false
+		if (!note) return true
+		patch(id, { note, noteUnsaved: true })
+		return writeCurrent(id)
+	})
 
 	const setJobSummary = (id: string, summary: string) => {
 		const job = find(id)
@@ -176,6 +218,16 @@ export function createProjectEdits({ jobsRef, preferenceRef, patch }: ProjectEdi
 	const setJobReadingDraft = (id: string, readingDraft: ReadingDraft) => {
 		const job = find(id)
 		if (job && validReadingDraft(readingDraft, job.segments, job.speakerNames)) edit(id, { readingDraft })
+	}
+	const setJobReadingSpeakerAttribution = (id: string, expected: ReadingDraft, value: ReadingSpeakerAttribution) => {
+		const job = find(id)
+		const draft = job?.readingDraft
+		if (!job || !draft || draft.text !== expected.text || draft.source !== expected.source || draft.speakerAttribution !== expected.speakerAttribution
+			|| !validReadingDraft(draft, job.segments, job.speakerNames)) return false
+		const speakerAttribution = parseReadingSpeakerAttribution(value)
+		if (!speakerAttribution) return false
+		edit(id, { readingDraft: { ...draft, speakerAttribution } })
+		return true
 	}
 	const setJobNote = (id: string, note: NoteDocument | ((job: Job) => NoteDocument)): Promise<boolean> => {
 		if (!find(id)) return Promise.resolve(false)
@@ -247,16 +299,20 @@ export function createProjectEdits({ jobsRef, preferenceRef, patch }: ProjectEdi
 	}
 
 	return {
+		prepareArticleUsage,
 		persist,
 		saveJob,
 		serializeProjectOperation,
 		updateSegmentText,
 		setSegmentSpeaker,
 		renameJob,
+		prepareCloudNote,
+		applyCloudNote,
 		previewJobName: (id: string, name: string) => patch(id, { name }),
 		setJobSummary,
 		setJobThread,
 		setJobReadingDraft,
+		setJobReadingSpeakerAttribution,
 		setJobNote,
 		setJobReadingAnnotations,
 		setSpeakerName,

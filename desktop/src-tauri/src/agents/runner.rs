@@ -281,12 +281,24 @@ async fn send_line(tx: &mpsc::Sender<Pipe>, stdout: bool, line: &[u8]) -> Result
 }
 
 pub async fn run(
+    cmd: Command,
+    input: String,
+    timeout: Duration,
+    cancel: &Cancellation,
+    on_spawn: impl FnMut(Option<u32>),
+    on_line: impl FnMut(&str) -> Result<(), AgentError>,
+) -> Result<(ExitStatus, String), AgentError> {
+    run_with_stderr(cmd, input, timeout, cancel, on_spawn, on_line, |_| {}).await
+}
+
+pub async fn run_with_stderr(
     mut cmd: Command,
     input: String,
     timeout: Duration,
     cancel: &Cancellation,
     mut on_spawn: impl FnMut(Option<u32>),
     mut on_line: impl FnMut(&str) -> Result<(), AgentError>,
+    mut on_stderr: impl FnMut(&str),
 ) -> Result<(ExitStatus, String), AgentError> {
     cancel.check()?;
     let child = cmd
@@ -335,7 +347,10 @@ pub async fn run(
                 _ = tokio::time::sleep_until(deadline) => return Err(AgentError::new("timeout", "CLI 响应超时，请稍后重试。")),
                 event = rx.recv(), if closed < 2 => match event {
                     Some(Pipe::Line(true, line)) => on_line(line.trim_end_matches(['\r', '\n']))?,
-                    Some(Pipe::Line(false, line)) => if error_text.len() < 16_384 { error_text.extend(line.chars().take(16_384 - error_text.len())); },
+                    Some(Pipe::Line(false, line)) => {
+                        on_stderr(line.trim_end_matches(['\r', '\n']));
+                        if error_text.len() < 16_384 { error_text.extend(line.chars().take(16_384 - error_text.len())); }
+                    },
                     Some(Pipe::Closed) => closed += 1,
                     Some(Pipe::Failed(error)) => return Err(error),
                     None => closed = 2,

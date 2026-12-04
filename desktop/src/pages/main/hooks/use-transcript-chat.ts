@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AgentError, createClient } from '~/lib/ai/client'
 import { hasConfiguredAgent, type AgentId } from '~/lib/ai/config'
 import { readingSource } from '~/lib/ai/reading-draft'
+import { articleUsageId } from '~/lib/article-identity'
 import type { AiThreadEntry } from '~/lib/transcripts-store'
 import { usePreferenceProvider } from '~/providers/preference'
 import {
@@ -116,8 +117,11 @@ export function useTranscriptChat(queue: TranscribeQueue): TranscriptChat {
 				&& latest?.status === 'done' && readingSource(latest.segments, latest.speakerNames) === run.source
 		}
 		try {
+			const identity = articleUsageId(live.current.queue, current)
+			const articleId = identity instanceof Promise ? await identity : identity
+			if (!isCurrent()) return false
 			const result = await answerTranscript({
-				client: createClient(connection), source, question: trimmed, history: structuredClone(previousThread),
+				client: createClient(connection, articleId), source, question: trimmed, history: structuredClone(previousThread),
 				contextTokens: connection.contextTokens, signal: run.controller.signal,
 				onText: (text) => {
 					if (!isCurrent()) return

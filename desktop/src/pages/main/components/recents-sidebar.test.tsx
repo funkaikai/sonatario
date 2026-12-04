@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { createContext } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '~/components/ui/tooltip'
+import { PersonalWorkspaceProvider } from '~/providers/personal-workspace'
 import { m } from '~/paraglide/messages.js'
 import type { TranscriptEntry } from '~/lib/transcripts-store'
 import type { Job } from '../hooks/use-transcribe-queue'
@@ -17,6 +18,7 @@ vi.mock('../session', () => ({ useSession: mocks.useSession }))
 vi.mock('~/components/layout', () => ({ TOGGLE_SIDEBAR_EVENT: 'test:sidebar' }))
 vi.mock('~/providers/updater', () => ({ UpdaterContext: createContext({ updateApp: vi.fn(), availableUpdate: false }) }))
 vi.mock('~/lib/app', () => ({ openSettingsSection: vi.fn() }))
+vi.mock('~/lib/personal-workspace-store', () => ({ readPersonalWorkspace: async () => ({ version: 1, notes: [], tasks: [] }) }))
 vi.mock('~/lib/transcripts-store', () => ({
 	listTranscripts: mocks.list, readTranscript: mocks.read, renameTranscript: mocks.rename, deleteTranscript: mocks.remove,
 	resolveProjectAudio: vi.fn().mockResolvedValue('/projects/meeting/audio.wav'), TRANSCRIPTS_CHANGED_EVENT: 'test:transcripts',
@@ -70,6 +72,17 @@ beforeEach(() => {
 	mocks.useSession.mockImplementation(() => session)
 })
 afterEach(cleanup)
+
+it('places the only usage entry beside settings in the sidebar footer', async () => {
+	render(<TooltipProvider><PersonalWorkspaceProvider><RecentsSidebar /></PersonalWorkspaceProvider></TooltipProvider>)
+	await screen.findByRole('button', { name: '会议' })
+	const footer = within(screen.getByRole('group', { name: '侧栏工具' }))
+	const usage = footer.getByRole('button', { name: '用量' })
+	expect(footer.getByRole('button', { name: m.settings() })).toBeTruthy()
+	expect(screen.getAllByRole('button', { name: '用量' })).toEqual([usage])
+	fireEvent.click(usage)
+	expect(usage.getAttribute('aria-pressed')).toBe('true')
+})
 
 describe('project folder access', () => {
 	it('shows an access error and reloads existing projects when the window regains focus', async () => {

@@ -248,6 +248,9 @@ describe('cloud file transcription through the real queue and proofreading hooks
 		expect(acknowledgements()).toEqual([])
 		await act(async () => { writing.resolve(true); await writing.promise })
 		await waitFor(() => expect(acknowledgements()).toEqual([['cloud_asr_acknowledge', { requestId }]]))
+		await waitFor(() => expect(mocks.proofread).toHaveBeenCalledOnce())
+		expect(mocks.write).toHaveBeenCalledOnce()
+		expect(result.current.queue.jobs[0].articleId).toBe(mocks.write.mock.calls[0][1].articleId)
 	})
 
 	it('retains the recovery record during both initial project creation and the final transcript merge', async () => {
@@ -278,7 +281,13 @@ describe('cloud file transcription through the real queue and proofreading hooks
 		const { result, responses } = setup()
 		await waitFor(() => expect(cloudRequests()).toHaveLength(1))
 		await act(async () => { responses[0].resolve({ segments }); await responses[0].promise })
-		await waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(1))
+		await waitFor(() => expect(mocks.proofread).toHaveBeenCalledOnce())
+		const transcriptWrites = mocks.write.mock.calls.filter(([, content]) => 'segments' in content)
+		const identityWrites = mocks.write.mock.calls.filter(([, content]) => Object.keys(content).length === 1 && 'articleId' in content)
+		expect(transcriptWrites).toHaveLength(1)
+		expect(identityWrites).toHaveLength(1)
+		// The independent identity write succeeds; it must never acknowledge the failed transcript save.
+		expect(result.current.queue.jobs[0].articleId).toBe(identityWrites[0][1].articleId)
 		expect(result.current.queue.jobs[0]).toMatchObject({ status: 'done', segments })
 		expect(acknowledgements()).toEqual([])
 	})

@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MainPage from './page'
 import { useNotebook } from '~/providers/notebook'
 import { usePersonalWorkspace } from '~/providers/personal-workspace'
+import { TooltipProvider } from '~/components/ui/tooltip'
+import { PersonalEntries, UsageSidebarEntry } from './components/personal-navigation'
 
 vi.mock('~/lib/personal-workspace-store', () => ({ readPersonalWorkspace: async () => ({ version: 1, notes: [], tasks: [] }) }))
 
@@ -49,8 +51,9 @@ vi.mock('./components/recents-sidebar', () => ({
 		const session = mocks.useSession()
 		const notebook = useNotebook()
 		const personal = usePersonalWorkspace()
-		return <><button onClick={notebook.show}>打开笔记库</button><button onClick={() => { personal.close(); session.startNew() }}>侧栏新建</button><button onClick={() => { personal.close(); session.resumeInput() }}>返回待处理输入</button>
-			{session.queue.jobs.map((job: TestJob) => <button key={job.id} onClick={() => { personal.close(); session.queue.selectJob(job.id) }}>查看{job.name}</button>)}</>
+		return <><PersonalEntries /><button onClick={notebook.show}>打开笔记库</button><button onClick={() => { personal.close(); session.startNew() }}>侧栏新建</button><button onClick={() => { personal.close(); session.resumeInput() }}>返回待处理输入</button>
+			{session.queue.jobs.map((job: TestJob) => <button key={job.id} onClick={() => { personal.close(); session.queue.selectJob(job.id) }}>查看{job.name}</button>)}
+			<TooltipProvider><UsageSidebarEntry /></TooltipProvider></>
 	},
 }))
 vi.mock('./components/transcript-audio', () => ({ default: () => null }))
@@ -149,6 +152,18 @@ describe('starting a new transcription session', () => {
 		expect(screen.queryByTestId('document-chat')).toBeNull()
 		fireEvent.click(screen.getByRole('button', { name: '返回文稿' }))
 		expect(screen.getByText('原任务')).toBeTruthy()
+		expect(screen.getByTestId('document-chat')).toBeTruthy()
+	})
+	it('opens the usage page from the sidebar and restores the selected article on navigation', () => {
+		renderReader(<Fixture status="done" />)
+		const usage = screen.getByRole('button', { name: '用量' })
+		fireEvent.click(usage)
+		expect(usage.getAttribute('aria-pressed')).toBe('true')
+		expect(screen.getByRole('region', { name: 'Token 用量' })).toBeTruthy()
+		expect(screen.queryByTestId('document-chat')).toBeNull()
+		fireEvent.click(screen.getByRole('button', { name: '查看原任务' }))
+		expect(usage.getAttribute('aria-pressed')).toBe('false')
+		expect(screen.queryByRole('region', { name: 'Token 用量' })).toBeNull()
 		expect(screen.getByTestId('document-chat')).toBeTruthy()
 	})
 	it('hides the mounted reader and process workspace while chat is focused and restores them', () => {
