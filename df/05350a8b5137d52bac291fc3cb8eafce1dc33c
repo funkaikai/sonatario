@@ -1,0 +1,19 @@
+docs/releases/3.3.0-beta.1.md
+  s_46020af7d86030::t_1c7009ea2201f0 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "df05350a8b5137d52bac291fc3cb8eafce1dc33c",
+  "prompts": {},
+  "sessions": {
+    "s_46020af7d86030": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ac6-c92d-7af2-8b8a-6112974de02d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
