@@ -286,8 +286,11 @@ test('image receipts recover a committed bind after process interruption without
       if (args.data?.requests?.some((change) => change.replace_image)) throw Object.assign(new Error('interrupted'), { code: 'interrupted' })
       return result
     }
-    await errorCode(runFeishu(request, call), 'interrupted')
-    const result = await runFeishu(request, f.call)
+    const firstProgress = [], resumedProgress = []
+    await errorCode(runFeishu(request, call, (event) => firstProgress.push(event)), 'interrupted')
+    assert.deepEqual(firstProgress, [{ phase: 'compare' }, { phase: 'write' }, { phase: 'images', completedImages: 0, totalImages: 1 }])
+    const result = await runFeishu(request, f.call, (event) => resumedProgress.push(event))
+    assert.deepEqual(resumedProgress, [{ phase: 'compare' }, { phase: 'images', completedImages: 1, totalImages: 1 }, { phase: 'verify' }])
     assert.equal(result.images[0].sourceHash, 'a'.repeat(64))
     assert.equal(f.state.calls.filter((item) => item.name === 'docx.v1.media.upload').length, 1)
     assert.equal(f.state.children.filter((item) => item.block_type === 27).length, 1)
@@ -296,6 +299,22 @@ test('image receipts recover a committed bind after process interruption without
     else process.env.CLOUD_NOTES_IMAGE_RECEIPTS = previous
     await rm(folder, { recursive: true, force: true })
   }
+})
+
+test('publishes only read-back image counts and never reports a final verification on read-only checks', async () => {
+  const f = fixture(), progress = []
+  await runFeishu({ ...target, op: 'seed', title: 'illustrations', body: 'one\ntwo', original: '', illustrations: [
+    { afterLine: 0, image: 'cloud-image-0000.jpg', sourceHash: 'a'.repeat(64) },
+    { afterLine: 1, image: 'cloud-image-0001.jpg', sourceHash: 'b'.repeat(64) },
+  ] }, f.call, (event) => progress.push(event))
+  assert.deepEqual(progress, [
+    { phase: 'compare' }, { phase: 'write' },
+    ...[0, 1, 2].map((completedImages) => ({ phase: 'images', completedImages, totalImages: 2 })),
+    { phase: 'verify' },
+  ])
+  const readProgress = []
+  await runFeishu({ ...target, op: 'read' }, f.call, (event) => readProgress.push(event))
+  assert.deepEqual(readProgress, [{ phase: 'compare' }])
 })
 
 test('approved large reading draft upgrades use bounded patch/insert/delete batches', async () => {

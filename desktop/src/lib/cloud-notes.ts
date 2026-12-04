@@ -19,8 +19,29 @@ export interface CloudNotesSettings {
 	recoveryPending?: boolean
 }
 
-export interface CloudNoteStatus {
-	state: 'pending' | 'syncing' | 'synced' | 'attention' | 'error'
+export interface CloudOperationProgress {
+	phase: 'compare' | 'write' | 'images' | 'verify'
+	completedImages?: number
+	totalImages?: number
+}
+
+export type CloudNotePhase = CloudOperationProgress['phase'] | 'prepare' | 'pull'
+export interface CloudNoteActivity {
+	phase?: CloudNotePhase
+	ahead?: number
+	completedImages?: number
+	totalImages?: number
+	kind?: 'reading' | 'illustrated'
+	background?: boolean
+}
+
+export interface CloudNoteStatus extends CloudNoteActivity {
+	state: 'queued' | 'pending' | 'syncing' | 'synced' | 'attention' | 'error'
+	lastConfirmedAt?: number
+	confirmedImages?: number
+	phases?: CloudNotePhase[]
+	activitySince?: number
+	lastProgressAt?: number
 	message?: string
 	url?: string
 	localBody?: string
@@ -59,6 +80,7 @@ const safeErrors: Record<string, string> = {
 	cloud_notes_image_invalid: '无法读取本篇图文的截图，请重新生成图文笔记。',
 	cloud_rate_limited: '飞书请求过多，请稍后重试。',
 	cloud_connection_failed: '无法启动内置飞书 CLI。',
+	cloud_timeout: '飞书响应超时。重试时会先核对远端状态。',
 	identity_changed: '飞书身份已变化。请重新授权原账户。',
 	space_not_private: '目标知识库的私有状态未通过验证。请在飞书检查可见性。',
 	target_mismatch: '飞书文档与已有绑定不符。请检查文档是否移动或更名。',
@@ -121,11 +143,51 @@ export async function setCloudNotesPaused(paused: boolean) { return acceptSettin
 export async function bindCloudNotesSpace(connectionId: string, accountId: string, spaceId: string, name: string) {
 	return acceptSettings(await cloudNotesInvoke<CloudNotesSettings>('cloud_notes_set_space', { connectionId, accountId, spaceId, name }))
 }
-export function executeCloudNotes<T>(request: Record<string, unknown>) { return cloudNotesInvoke<T>('cloud_notes_execute', { request }) }
+export async function executeCloudNotes<T>(request: Record<string, unknown>, onProgress?: (event: CloudOperationProgress) => void) {
+	if (!onProgress) return cloudNotesInvoke<T>('cloud_notes_execute', { request })
+	const progressId = crypto.randomUUID()
+	let active = true
+	const unlisten = await listen<CloudOperationProgress & { progressId: string }>('cloud-notes:progress', ({ payload }) => {
+		if (active && payload?.progressId === progressId) onProgress(payload)
+	}).catch(() => undefined)
+	try { return await cloudNotesInvoke<T>('cloud_notes_execute', { request, progressId }) }
+	finally { active = false; unlisten?.() }
+}
 
 export function useCloudNotesSettings() { return useSyncExternalStore(subscribe, () => display) }
-export function useCloudNoteStatus(job: Job) { return useSyncExternalStore(subscribe, () => statuses.get(job.cloudNoteId ?? job.id) ?? statuses.get(job.id)) }
-export function setCloudNoteStatus(id: string, status?: CloudNoteStatus) { if (status) statuses.set(id, status); else statuses.delete(id); emit() }
+export function getCloudNoteStatus(id: string) { return statuses.get(id) }
+export function useCloudNoteStatus(job?: Pick<Job, 'cloudNoteId' | 'id'> | null) {
+	return useSyncExternalStore(subscribe, () => job ? statuses.get(job.cloudNoteId ?? job.id) ?? statuses.get(job.id) : undefined)
+}
+export function setCloudNoteStatus(id: string, status?: CloudNoteStatus) {
+	if (!status) statuses.delete(id)
+	else {
+		const previous = statuses.get(id)
+		const keepActivity = previous?.state === 'syncing' && ['synced', 'attention', 'error'].includes(status.state)
+		statuses.set(id, {
+			url: previous?.url, kind: previous?.kind, lastConfirmedAt: previous?.lastConfirmedAt, confirmedImages: previous?.confirmedImages,
+			...(keepActivity ? { phases: previous.phases, phase: previous.phase, completedImages: previous.completedImages, totalImages: previous.totalImages,
+				activitySince: previous.activitySince, lastProgressAt: previous.lastProgressAt } : {}),
+			...status,
+		})
+	}
+	emit()
+}
+export function setCloudNoteProgress(id: string, state: 'queued' | 'syncing', activity: CloudNoteActivity = {}) {
+	const previous = statuses.get(id)
+	const continued = state === 'syncing' && previous?.state === 'syncing'
+	const phases = continued ? previous.phases ?? [] : []
+	const phase = activity.phase ?? (continued ? previous.phase : undefined)
+	const completedImages = activity.completedImages ?? (continued ? previous.completedImages : undefined)
+	const totalImages = activity.totalImages ?? (continued ? previous.totalImages : undefined)
+	const now = Date.now()
+	const changed = previous?.state !== state || phase !== previous.phase || activity.ahead !== previous.ahead ||
+		completedImages !== previous.completedImages || totalImages !== previous.totalImages
+	setCloudNoteStatus(id, { state, ...activity, phase, completedImages, totalImages,
+		phases: phase && !phases.includes(phase) ? [...phases, phase] : phases,
+		activitySince: previous?.state === state ? previous.activitySince ?? now : now,
+		lastProgressAt: changed ? now : previous?.lastProgressAt ?? now })
+}
 
 interface Actions {
 	enable(name: string): Promise<void>

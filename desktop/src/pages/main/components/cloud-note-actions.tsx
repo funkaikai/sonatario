@@ -7,14 +7,12 @@ import { Input } from '~/components/ui/input'
 import { Spinner } from '~/components/ui/spinner'
 import { requestCloudNoteSync, useCloudNotesSettings, useCloudNoteStatus, type CloudNoteStatus, type ComparedVersions, type Decision } from '~/lib/cloud-notes'
 import { NOTE_TEXT_LIMIT } from '~/lib/notes'
+import { cloudConfirmedTime, cloudStatusLabel } from '~/lib/cloud-note-display'
 import type { Job } from '../hooks/transcribe-queue-types'
 
-const statusLabels: Record<CloudNoteStatus['state'], string> = {
-	pending: '等待同步',
+const progressLabels = {
+	queued: '排队中',
 	syncing: '同步中',
-	synced: '已同步',
-	attention: '需要处理',
-	error: '同步失败',
 }
 
 function comparedVersions(status: CloudNoteStatus): ComparedVersions {
@@ -57,11 +55,13 @@ export function CloudNoteActions({ job, editing }: { job: Job; editing: boolean 
 	const [error, setError] = useState('')
 	const inFlight = useRef(false)
 	const url = feishuLink(status?.url)
+	const confirmed = cloudConfirmedTime(status?.lastConfirmedAt)
 
 	if (!settings?.enabled && !status) return null
 	if (job.status !== 'done') return null
 
 	const blocked = busy || !settings?.enabled || Boolean(settings.paused || editing || job.noteUnsaved || job.savingMedia)
+	const progress = status?.state === 'queued' || status?.state === 'syncing' ? status.state : undefined
 	const comparing = status?.state === 'attention' && status.localBody !== undefined && status.remoteBody !== undefined
 	const reviewOutdated = Boolean(review && (!status || !comparing || !sameVersions(review, status)))
 	const mergedTooLarge = Boolean(merged && new TextEncoder().encode(merged.body).length > NOTE_TEXT_LIMIT)
@@ -98,20 +98,24 @@ export function CloudNoteActions({ job, editing }: { job: Job; editing: boolean 
 		<div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/55 px-3 py-1.5 text-xs">
 			<Cloud className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 			<span role="status" className="text-muted-foreground">
-				飞书笔记{settings?.paused ? ' · 已暂停' : status ? ` · ${statusLabels[status.state]}` : ''}
+				飞书笔记{settings?.paused || status ? ` · ${cloudStatusLabel(status, Boolean(settings?.paused))}` : ''}
 			</span>
-			{status?.message && <span className="min-w-0 break-words text-muted-foreground">{status.message}</span>}
+			{confirmed && <span className="text-muted-foreground">上次确认 {confirmed}</span>}
+			{status?.message && status.state !== 'synced' && <span className="min-w-0 break-words text-muted-foreground">{status.message}</span>}
 			{(editing || job.noteUnsaved) && <span className="text-muted-foreground">请先保存编辑</span>}
 			<div className="ms-auto flex flex-wrap items-center gap-1">
+				{(status || job.cloudNoteId) && <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => {
+					window.dispatchEvent(new CustomEvent('sonatario:show-cloud-sync', { detail: { jobId: job.id } }))
+				}}>查看进度</Button>}
 				{url && <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => void openRemote()}>
 					<ExternalLink className="h-3.5 w-3.5" />在飞书打开
 				</Button>}
 				{comparing && status && <Button type="button" size="sm" variant="outline" className="h-7" disabled={busy}
 					onClick={() => { setError(''); setReview(comparedVersions(status)) }}>查看差异</Button>}
 				<Button type="button" size="sm" variant={comparing ? 'ghost' : 'outline'} className="h-7"
-					disabled={blocked || status?.state === 'syncing'} onClick={() => void sync()}>
-					{(busy || status?.state === 'syncing') && <Spinner className="h-3.5 w-3.5" />}
-					{status?.state === 'error' ? '重试' : status ? '立即同步' : job.savedPath ? '同步到飞书' : '保存并同步到飞书'}
+					disabled={blocked || Boolean(progress)} onClick={() => void sync()}>
+					{(busy || progress) && <Spinner className="h-3.5 w-3.5" />}
+					{progress ? progressLabels[progress] : status?.state === 'error' ? '重试' : status ? '立即同步' : job.savedPath ? '同步到飞书' : '保存并同步到飞书'}
 				</Button>
 			</div>
 			{error && !review && <p role="alert" className="w-full text-destructive">{error}</p>}

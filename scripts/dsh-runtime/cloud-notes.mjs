@@ -58,7 +58,9 @@ async function main() {
 		if (transport?.type !== 'lark-cli') throw failure('cloud_invalid_transport')
 		const { runFeishu, CLOUD_NOTE_TOOLS } = await import('./cloud-notes-feishu.mjs')
 		const { withLarkCli } = await import('./cloud-notes-lark-cli.mjs')
-		const data = await withLarkCli(transport, CLOUD_NOTE_TOOLS, (call) => runFeishu(request, call))
+		const progress = process.env.CLOUD_NOTES_RESULT_FILE && process.env.CLOUD_NOTES_PROGRESS === '1'
+			? (event) => process.stdout.write(`${JSON.stringify(event)}\n`) : undefined
+		const data = await withLarkCli(transport, CLOUD_NOTE_TOOLS, (call) => runFeishu(request, call, progress))
 		envelope = { ok: true, data }
 	} catch (error) {
 		const code = PUBLIC_CODES.has(error?.code) ? error.code : 'cloud_execution_failed'

@@ -1,4 +1,6 @@
 //! App-owned credentials and the isolated DSH cloud notes runner.
+mod progress;
+
 use super::{
     codex_auth::{private_directory, read_optional, staged_file},
     detect, runner,
@@ -444,7 +446,15 @@ pub async fn cloud_notes_authorize(app: AppHandle, state: State<'_, AgentState>)
 }
 
 #[tauri::command]
-pub async fn cloud_notes_execute(app: AppHandle, mut request: Value, state: State<'_, AgentState>) -> Result<Value, AgentError> {
+pub async fn cloud_notes_execute(
+    app: AppHandle,
+    mut request: Value,
+    progress_id: Option<String>,
+    state: State<'_, AgentState>,
+) -> Result<Value, AgentError> {
+    if progress_id.as_ref().is_some_and(|value| !uuid::Uuid::parse_str(value).is_ok_and(|id| id.to_string() == *value)) {
+        return Err(invalid());
+    }
     let root = root(&app)?;
     let saved = load(&root)?;
     let op = request["op"].as_str().ok_or_else(invalid)?.to_owned();
@@ -510,7 +520,11 @@ pub async fn cloud_notes_execute(app: AppHandle, mut request: Value, state: Stat
         .env("CLOUD_NOTES_RESULT_FILE", &output)
         .current_dir(temp.path())
         .arg(runtime.join("cloud-notes.mjs"));
-    if request["illustrations"].as_array().is_some_and(|images| !images.is_empty()) {
+    if progress_id.is_some() {
+        command.env("CLOUD_NOTES_PROGRESS", "1");
+    }
+    let image_count = request["illustrations"].as_array().map_or(0, Vec::len);
+    if image_count > 0 {
         let operation = request["operationId"]
             .as_str()
             .filter(|value| safe_id(value))
@@ -526,7 +540,12 @@ pub async fn cloud_notes_execute(app: AppHandle, mut request: Value, state: Stat
         Duration::from_secs(900),
         &cancel,
         |pid| state.process(ACTIVE_TASK, pid),
-        |_| Ok(()),
+        |line| {
+            if let Some(id) = progress_id.as_deref() {
+                progress::forward(&app, id, image_count, line);
+            }
+            Ok(())
+        },
     )
     .await;
     state.finish(ACTIVE_TASK);

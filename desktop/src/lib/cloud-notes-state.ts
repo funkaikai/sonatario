@@ -21,6 +21,7 @@ export interface CloudSpace { spaceId: string; name: string; visibility: string 
 
 export interface Link {
 	path?: string
+	lastConfirmedAt?: number
 	operationId: string
 	attempted?: boolean
 	document?: CloudDocument

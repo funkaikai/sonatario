@@ -56,14 +56,14 @@ describe('process workspace', () => {
 	it('docks, collapses and reopens without losing the main content', () => {
 		render(<Fixture />)
 		expect(screen.getByRole('complementary', { name: '任务进度' })).toBeTruthy()
-		const toggle = screen.getByRole('button', { name: '收起处理流程' })
+		const toggle = screen.getByRole('button', { name: '收起本篇任务' })
 		expect(toggle.closest('header')).toBeTruthy()
 		expect(toggle.textContent).toBe('')
 		expect(toggle.getAttribute('aria-expanded')).toBe('true')
-		fireEvent.click(screen.getByRole('button', { name: '收起处理流程' }))
+		fireEvent.click(screen.getByRole('button', { name: '收起本篇任务' }))
 		expect(screen.queryByRole('complementary')).toBeNull()
 		expect(screen.getByText('阅读内容')).toBeTruthy()
-		fireEvent.click(screen.getByRole('button', { name: '展开处理流程' }))
+		fireEvent.click(screen.getByRole('button', { name: '展开本篇任务' }))
 		expect(screen.getByRole('complementary')).toBeTruthy()
 	})
 
@@ -71,11 +71,11 @@ describe('process workspace', () => {
 		wide = false
 		render(<Fixture />)
 		expect(screen.queryByRole('complementary')).toBeNull()
-		fireEvent.click(screen.getByRole('button', { name: '展开处理流程' }))
-		expect(screen.getByRole('dialog', { name: '任务处理流程' })).toBeTruthy()
+		fireEvent.click(screen.getByRole('button', { name: '展开本篇任务' }))
+		expect(screen.getByRole('dialog', { name: '本篇任务' })).toBeTruthy()
 		fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 		expect(screen.queryByRole('dialog')).toBeNull()
-		fireEvent.click(screen.getByRole('button', { name: '展开处理流程' }))
+		fireEvent.click(screen.getByRole('button', { name: '展开本篇任务' }))
 		resize(true)
 		expect(screen.queryByRole('dialog')).toBeNull()
 		expect(screen.getByRole('complementary')).toBeTruthy()
@@ -87,6 +87,43 @@ describe('process workspace', () => {
 		view.rerender(<Fixture />)
 		expect(screen.getByText('切换后的任务')).toBeTruthy()
 		expect(screen.queryByText('当前任务')).toBeNull()
+	})
+
+	it('shows executed tasks for the selected article and expands one at a time', () => {
+		mocks.session.proofreading = { pending: { 'task-1': true }, progress: { 'task-1': { done: 1, total: 3 } } }
+		mocks.session.illustrations = { notes: { 'task-1': { frames: [1, 2] } } }
+		mocks.session.summaries = { enabled: true }
+		const view = render(<Fixture />)
+		expect(screen.queryByRole('button', { name: /摘要/ })).toBeNull()
+		expect(screen.queryByRole('button', { name: /飞书同步/ })).toBeNull()
+		expect(screen.queryByText(/1 \/ 3/)).toBeNull()
+		fireEvent.click(screen.getByRole('button', { name: '阅读稿 进行中' }))
+		expect(screen.getByText(/1 \/ 3/)).toBeTruthy()
+		fireEvent.click(screen.getByRole('button', { name: '图文笔记 已完成' }))
+		expect(screen.getByText(/已保存 2 张截图/)).toBeTruthy()
+		expect(screen.queryByText(/1 \/ 3/)).toBeNull()
+		fireEvent.click(screen.getByRole('button', { name: '转录 进行中' }))
+		expect(screen.getByRole('list', { name: '转录步骤' })).toBeTruthy()
+		mocks.session.queue!.selectedJob = { id: 'task-2', name: '新的文稿', status: 'done', segments: [], summary: '本篇摘要' }
+		view.rerender(<Fixture />)
+		expect(screen.queryByRole('list', { name: '转录步骤' })).toBeNull()
+		expect(screen.queryByRole('button', { name: /图文笔记/ })).toBeNull()
+		expect(screen.getByRole('button', { name: '摘要 已完成' })).toBeTruthy()
+	})
+
+	it.each([true, false])('opens sync details only for the requested visible article (wide=%s)', (isWide) => {
+		wide = isWide
+		mocks.session.queue!.selectedJob!.cloudNoteId = 'linked-note'
+		render(<Fixture />)
+		if (isWide) fireEvent.click(screen.getByRole('button', { name: '收起本篇任务' }))
+		const openDetails = (jobId: string) => act(() => {
+			window.dispatchEvent(new CustomEvent('sonatario:show-cloud-sync', { detail: { jobId } }))
+		})
+		openDetails('another-article')
+		expect(screen.queryByRole('button', { name: /飞书同步/ })).toBeNull()
+		openDetails('task-1')
+		expect(screen.getByRole('button', { name: /飞书同步/ }).getAttribute('aria-expanded')).toBe('true')
+		expect(screen.queryByRole('dialog') !== null).toBe(!isWide)
 	})
 
 	it('keeps the selected task graph while another input fails or keeps downloading', () => {

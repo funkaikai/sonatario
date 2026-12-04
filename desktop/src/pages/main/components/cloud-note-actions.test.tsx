@@ -32,6 +32,30 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('cloud note conflict resolution', () => {
+	it('shows queued and running requests without accepting duplicate clicks', () => {
+		mocks.status.mockReturnValue({ state: 'queued' })
+		const view = render(<CloudNoteActions job={job} editing={false} />)
+		const queued = screen.getByRole('button', { name: '排队中' }) as HTMLButtonElement
+		expect(queued.disabled).toBe(true)
+		fireEvent.click(queued)
+		expect(mocks.sync).not.toHaveBeenCalled()
+		mocks.status.mockReturnValue({ state: 'syncing' })
+		view.rerender(<CloudNoteActions job={job} editing={false} />)
+		const syncing = screen.getByRole('button', { name: '同步中' }) as HTMLButtonElement
+		expect(syncing.disabled).toBe(true)
+	})
+
+	it('opens this article’s task details even while the sync button is disabled', () => {
+		mocks.status.mockReturnValue({ state: 'syncing', phase: 'images', completedImages: 3, totalImages: 8 })
+		const reveal = vi.fn()
+		window.addEventListener('sonatario:show-cloud-sync', reveal, { once: true })
+		render(<CloudNoteActions job={job} editing={false} />)
+		expect(screen.getByRole('status').textContent).toContain('图片已确认 3 / 8')
+		fireEvent.click(screen.getByRole('button', { name: '查看进度' }))
+		expect(reveal.mock.calls[0][0].detail).toEqual({ jobId: job.id })
+		expect(mocks.sync).not.toHaveBeenCalled()
+	})
+
 	it('confirms the displayed versions, including an intentionally empty remote body', async () => {
 		render(<CloudNoteActions job={job} editing={false} />)
 		fireEvent.click(screen.getByRole('button', { name: '查看差异' }))

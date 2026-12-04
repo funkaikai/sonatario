@@ -88,7 +88,7 @@ function imageValue(block) {
 function imageFingerprint(images) { return createHash('sha256').update(JSON.stringify(images)).digest('hex') }
 
 /** call(name, args) must return the checked API response.data, never an LLM summary. */
-export async function runFeishu(request, call) {
+export async function runFeishu(request, call, progress = () => {}) {
   if (!object(request) || typeof call !== 'function') fail('invalid_request')
   const allowedOps = ['check', 'init', 'recoverSpace', 'create', 'recoverDoc', 'read', 'seed', 'write']
   if (!allowedOps.includes(request.op)) fail('invalid_operation')
@@ -217,6 +217,7 @@ export async function runFeishu(request, call) {
   }
 
   // Guard the account before all operations, including reads used for recovery.
+  if (['read', 'seed', 'write'].includes(request.op)) progress({ phase: 'compare' })
   const account = await identity()
   if (request.op === 'check') return account
   if (request.op === 'init') {
@@ -308,13 +309,21 @@ export async function runFeishu(request, call) {
   async function populateImages(raw) {
     const decoded = decode(raw, true)
     if (decoded.images.length !== illustrations.length) fail('result_uncertain')
+    if (!illustrations.length) return raw
+    let confirmed = 0
     for (let index = 0; index < illustrations.length; index++) {
       const wanted = illustrations[index], actual = decoded.images[index]
       if (actual.afterLine !== wanted.afterLine) fail('remote_changed')
       if (actual.token) {
         if (knownSources.get(actual.token) !== wanted.sourceHash) fail('remote_changed')
-        continue
+        confirmed++
       }
+    }
+    const reportImages = () => progress({ phase: 'images', completedImages: confirmed, totalImages: illustrations.length })
+    reportImages()
+    for (let index = 0; index < illustrations.length; index++) {
+      const wanted = illustrations[index], actual = decoded.images[index]
+      if (actual.token) continue
       raw = await unchanged(raw)
       let token = receipts.images[actual.blockId]?.token
       if (token && receipts.images[actual.blockId].sourceHash !== wanted.sourceHash) fail('remote_changed')
@@ -335,6 +344,8 @@ export async function runFeishu(request, call) {
       expected.children.find((block) => block.block_id === actual.blockId).image = changed.image
       if (rawFingerprint(next) !== rawFingerprint(expected)) fail('result_uncertain')
       raw = next
+      confirmed++
+      reportImages()
     }
     return raw
   }
@@ -346,6 +357,7 @@ export async function runFeishu(request, call) {
     const partial = decode(raw, true)
     if (partial.images.length > illustrations.length || partial.images.some((image, index) => image.afterLine !== illustrations[index].afterLine)) fail('remote_changed')
     if (receipts.imageBlocks && JSON.stringify(partial.images.map((image) => image.blockId)) !== JSON.stringify(receipts.imageBlocks)) fail('remote_changed')
+    if (partial.images.length < illustrations.length) progress({ phase: 'images', completedImages: 0, totalImages: illustrations.length })
     for (let offset = partial.images.length; offset < illustrations.length; offset++) {
       raw = await unchanged(raw)
       const index = 2 + illustrations[offset].afterLine + offset
@@ -361,6 +373,15 @@ export async function runFeishu(request, call) {
       await persistReceipts()
     }
     return populateImages(raw)
+  }
+  async function finishWrite(raw, titleStep) {
+    raw = await unchanged(raw)
+    const verifiedImages = decode(raw).imageHash
+    await updateTitle(wantedTitle, raw, titleStep)
+    progress({ phase: 'verify' })
+    const result = decode(await snapshot())
+    if (result.hash !== cloudNoteHash(wantedTitle, wantedBody, wantedOriginal) || result.imageHash !== verifiedImages) fail('result_uncertain')
+    return result
   }
   if (request.op === 'seed') {
     const expectedBody = bodyLines.flatMap((line, index) => [plainBlock(line),
@@ -379,6 +400,7 @@ export async function runFeishu(request, call) {
     }
     // A completed title is only accepted when the entire initial payload already matches.
     if (raw.title === wantedTitle && raw.children.length !== expected.length) fail('remote_changed')
+    if (raw.children.length < expected.length) progress({ phase: 'write' })
     while (raw.children.length < expected.length) {
       const offset = raw.children.length, batch = expected.slice(offset, offset + FEISHU_LIMITS.batch)
       await api('docx.v1.documentBlockChildren.create', { path: { document_id: request.docToken, block_id: request.docToken },
@@ -387,12 +409,7 @@ export async function runFeishu(request, call) {
       if (raw.children.length !== offset + batch.length || raw.children.some((block, index) => !sameBlock(block, expected[index]))) fail('result_uncertain')
     }
     raw = await populateImages(raw)
-    raw = await unchanged(raw)
-    const verifiedImages = decode(raw).imageHash
-    await updateTitle(wantedTitle, raw, 'seed-title')
-    const result = decode(await snapshot())
-    if (result.hash !== cloudNoteHash(wantedTitle, wantedBody, wantedOriginal) || result.imageHash !== verifiedImages) fail('result_uncertain')
-    return result
+    return finishWrite(raw, 'seed-title')
   }
   // Explicit approval permits this bounded patch, not an unproved compare-and-swap claim.
   let raw = await snapshot()
@@ -400,12 +417,7 @@ export async function runFeishu(request, call) {
     if (![receipts.bodyBase.title, wantedTitle].includes(raw.title)
       || JSON.stringify(baseSignature(raw)) !== JSON.stringify(receipts.bodyBase.signature)) fail('remote_changed')
     raw = await appendImages(raw)
-    raw = await unchanged(raw)
-    const verifiedImages = decode(raw).imageHash
-    await updateTitle(wantedTitle, raw, 'write-title:' + cloudNoteHash(wantedTitle, wantedBody, wantedOriginal))
-    const recovered = decode(await snapshot())
-    if (recovered.hash !== cloudNoteHash(wantedTitle, wantedBody, wantedOriginal) || recovered.imageHash !== verifiedImages) fail('result_uncertain')
-    return recovered
+    return finishWrite(raw, 'write-title:' + cloudNoteHash(wantedTitle, wantedBody, wantedOriginal))
   }
   let current = decode(raw)
   sameExpected(current)
@@ -446,6 +458,7 @@ export async function runFeishu(request, call) {
       || result.layout.originalHeadingId !== current.layout.originalHeadingId) fail('result_uncertain')
     raw = next; current = result
   }
+  if (changes.length || extra || raw.title !== wantedTitle) progress({ phase: 'write' })
   for (let offset = 0; offset < changes.length; offset += 200) {
     const batch = changes.slice(offset, offset + 200)
     await beforeStep()
@@ -479,12 +492,6 @@ export async function runFeishu(request, call) {
     receipts.imageBlocks = []
     await persistReceipts()
     raw = await appendImages(raw)
-    current = decode(raw)
   }
-  raw = await unchanged(raw)
-  const verifiedImages = decode(raw).imageHash
-  await updateTitle(wantedTitle, raw, 'write-title:' + wantedHash)
-  current = decode(await snapshot())
-  if (current.hash !== wantedHash || current.imageHash !== verifiedImages) fail('result_uncertain')
-  return current
+  return finishWrite(raw, 'write-title:' + wantedHash)
 }

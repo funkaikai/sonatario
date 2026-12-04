@@ -61,6 +61,11 @@ console.log(JSON.stringify({ok:true,identity:'user',data:{open_id:'fixture-user'
 		assert.deepEqual(file, { code: 0, stdout: '', stderr: '' })
 		assert.deepEqual(JSON.parse(await readFile(destination, 'utf8')), expected)
 		assert.equal((await stat(destination)).mode & 0o777, 0o600)
+		const readResult = join(directory, 'read-result.json')
+		const read = await run({ ...input, request: { op: 'read', expectedAccountId: 'different-user' } },
+			directory, { CLOUD_NOTES_RESULT_FILE: readResult, CLOUD_NOTES_PROGRESS: '1' })
+		assert.deepEqual(read, { code: 0, stdout: '{"phase":"compare"}\n', stderr: '' })
+		assert.deepEqual(JSON.parse(await readFile(readResult, 'utf8')), { ok: false, code: 'identity_changed' })
 	} finally { await rm(directory, { recursive: true, force: true }) }
 })
 

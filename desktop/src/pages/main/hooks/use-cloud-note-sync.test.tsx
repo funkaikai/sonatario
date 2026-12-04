@@ -27,14 +27,20 @@ const bound = { ...configured, enabled: true, spaceId: document.spaceId, spaceNa
 
 type Request = Record<string, unknown> & { op: string }
 
+function deferred<T>() {
+	let resolve!: (value: T) => void
+	const promise = new Promise<T>((done) => { resolve = done })
+	return { promise, resolve }
+}
+
 function snapshot(title: string, text: string, revision = 1): CloudSnapshot {
 	return { ...document, layout, title, body: text, original, revision, hash: `server-hash-${revision}` }
 }
 
-function fixture({ enabled = false, linked = false, createReplyLost = false, hasReading, automatic = false }: {
-	enabled?: boolean; linked?: boolean; createReplyLost?: boolean; hasReading?: boolean; automatic?: boolean
+function fixture({ enabled = false, paused = false, linked = false, createReplyLost = false, hasReading, automatic = false }: {
+	enabled?: boolean; paused?: boolean; linked?: boolean; createReplyLost?: boolean; hasReading?: boolean; automatic?: boolean
 } = {}) {
-	let settings: CloudNotesSettings = enabled ? bound : configured
+	let settings: CloudNotesSettings = { ...(enabled ? bound : configured), paused }
 	let journal: CloudNotesJournal = { version: 1, links: {} }
 	let job: Job = { id: 'selected', name: 'Workshop', path: '/workshop.wav', savedPath: PROJECT_PATH, status: 'done', progress: 100,
 		segments: [{ text: original, start: 0, stop: 1 }], cloudNoteId: linked ? PROJECT_ID : undefined, cloudArchiveReady: automatic }
@@ -70,6 +76,7 @@ function fixture({ enabled = false, linked = false, createReplyLost = false, has
 	const requests: Request[] = []
 	let remote: CloudSnapshot | undefined
 	let createdWith: unknown
+	let checkGate: Promise<void> | undefined
 	mocks.invoke.mockImplementation(async (command: string, args?: { request: Request; contents: string }) => {
 		switch (command) {
 			case 'cloud_notes_get_settings': return { ...settings }
@@ -81,7 +88,7 @@ function fixture({ enabled = false, linked = false, createReplyLost = false, has
 				const request = args!.request
 				requests.push(request)
 				switch (request.op) {
-					case 'check': return { ...settings }
+					case 'check': await checkGate; return { ...settings }
 					case 'init': return { spaceId: document.spaceId, name: request.name, visibility: 'private' }
 					case 'create': {
 						if (createdWith !== undefined) throw new Error('Unexpected duplicate create')
@@ -116,6 +123,7 @@ function fixture({ enabled = false, linked = false, createReplyLost = false, has
 		},
 		get job() { return job },
 		get journal() { return journal },
+		holdCheck(gate: Promise<void>) { checkGate = gate },
 		setRemote(next: CloudSnapshot) { remote = next },
 		editLocal(body: string) { job = { ...job, note: createNote(job, body, []) }; saveToDisk() },
 		async link(remote: CloudSnapshot) {
@@ -143,6 +151,134 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('cloud note synchronization', () => {
+	it('restores a paused Wiki link with its last confirmed version and picture count', async () => {
+		const value = fixture({ enabled: true, paused: true, linked: true })
+		await value.link({ ...snapshot('Workshop', body), images: [{ afterLine: 1, blockId: 'b', token: 't' }] })
+		value.journal.links[PROJECT_ID].lastConfirmedAt = 1700000000000
+		value.journal.links[PROJECT_ID].publication = { key: 'archived-illustration', kind: 'illustrated' }
+		const view = await start(value)
+		await waitFor(() => expect(view.result.current).toMatchObject({ state: 'synced', kind: 'illustrated', confirmedImages: 1,
+			lastConfirmedAt: 1700000000000, url: expect.any(String) }))
+		expect(value.requests).toEqual([])
+	})
+
+	it('schedules one fresh comparison for local edits received during an in-flight read', async () => {
+		const value = fixture({ enabled: true, linked: true })
+		const remote = snapshot('Workshop', body)
+		await value.link(remote)
+		value.setRemote(remote)
+		const view = await start(value)
+		await waitFor(() => expect(view.result.current?.lastConfirmedAt).toBeDefined())
+		const reads = () => value.requests.filter(({ op }) => op === 'read').length
+		const initialReads = reads()
+		const gate = deferred<void>()
+		let blocked = false
+		const invoke = mocks.invoke.getMockImplementation()!
+		mocks.invoke.mockImplementation(async (command, args) => {
+			if (command === 'cloud_notes_execute' && args.request.op === 'read' && !blocked) {
+				blocked = true
+				await gate.promise
+			}
+			return invoke(command, args)
+		})
+		await act(() => requestCloudNoteSync(value.job))
+		await waitFor(() => expect(blocked).toBe(true))
+		value.editLocal('First edit'); view.rerender()
+		value.editLocal('Second edit'); view.rerender()
+		await act(async () => gate.resolve())
+		await waitFor(() => expect(view.result.current).toMatchObject({ state: 'attention', localBody: 'Second edit' }))
+		expect(reads()).toBe(initialReads + 2)
+	})
+
+	it('opening a restored article with existing screenshots does not request another sync', async () => {
+		const value = fixture({ enabled: true, linked: true })
+		value.job.hydrated = true
+		const remote = snapshot('Workshop', body)
+		await value.link(remote)
+		value.setRemote(remote)
+		const view = await start(value)
+		await waitFor(() => expect(view.result.current?.lastConfirmedAt).toBeDefined())
+		const lookups = value.queue.prepareCloudNote as ReturnType<typeof vi.fn>
+		const before = lookups.mock.calls.length
+		value.finishIllustrations()
+		view.rerender()
+		await act(async () => {})
+		expect(lookups).toHaveBeenCalledTimes(before)
+		expect(view.result.current?.state).toBe('synced')
+	})
+
+	it('keeps confirmed notes visible during polling and promotes a manual request ahead of waiting checks', async () => {
+		const value = fixture({ enabled: true, linked: true, hasReading: true })
+		const remote = snapshot('Workshop', reading)
+		await value.link(remote)
+		value.setRemote(remote)
+		const ids = [PROJECT_ID, 'd0b8ba58-e5be-4814-8169-8706498bff2e', 'e0b8ba58-e5be-4814-8169-8706498bff2e']
+		const jobs = ids.map((cloudNoteId, index) => ({ ...value.job, id: `job-${index}`, cloudNoteId, savedPath: `/projects/${index}` }))
+		for (const job of jobs) {
+			setCloudNoteStatus(job.cloudNoteId, undefined)
+			value.journal.links[job.cloudNoteId] = { ...value.journal.links[PROJECT_ID], path: job.savedPath,
+				document: { ...document, docToken: job.cloudNoteId } }
+		}
+		const queue: TranscribeQueue = { ...value.queue, jobs, getCloudProject: (id) => jobs.find((job) => job.id === id),
+			prepareCloudNote: async (id) => jobs.find((job) => job.id === id)!.cloudNoteId }
+		mocks.read.mockImplementation(async (path: string) => jobs.find((job) => job.savedPath === path))
+		const first = deferred<void>()
+		const last = deferred<void>()
+		const reads: string[] = []
+		const invoke = mocks.invoke.getMockImplementation()!
+		mocks.invoke.mockImplementation(async (command, args) => {
+			if (command === 'cloud_notes_execute' && args.request.op === 'read') {
+				const id = args.request.docToken
+				reads.push(id)
+				if (id === ids[0]) await first.promise
+				if (id === ids[2]) await last.promise
+			}
+			return invoke(command, args)
+		})
+		await getCloudNotesSettings()
+		const view = renderHook(() => {
+			useCloudNoteSync(queue, '/projects')
+			return [useCloudNoteStatus(jobs[0]), useCloudNoteStatus(jobs[1]), useCloudNoteStatus(jobs[2])]
+		})
+		await waitFor(() => expect(reads).toEqual([ids[0]]))
+		expect(view.result.current.map((status) => status?.state)).toEqual(['synced', 'synced', 'synced'])
+		expect(view.result.current[0]?.lastConfirmedAt).toBeUndefined()
+		await act(() => requestCloudNoteSync(jobs[2]))
+		expect(view.result.current[2]).toMatchObject({ state: 'queued', ahead: 1, url: expect.any(String) })
+		await act(async () => first.resolve())
+		await waitFor(() => expect(reads).toEqual([ids[0], ids[2]]))
+		expect(view.result.current[2]).toMatchObject({ state: 'syncing', phase: 'compare' })
+		await act(() => requestCloudNoteSync(jobs[2]))
+		act(() => window.dispatchEvent(new Event('focus')))
+		await act(async () => last.resolve())
+		await waitFor(() => expect(view.result.current.every((status) => status?.lastConfirmedAt)).toBe(true))
+		expect(reads).toEqual([ids[0], ids[2], ids[1]])
+	})
+
+	it('reports a manual request as queued immediately and syncing when its turn starts', async () => {
+		const value = fixture({ enabled: true, linked: true, hasReading: true })
+		const checked = snapshot('Workshop', reading)
+		await value.link(checked)
+		value.setRemote(checked)
+		const view = await start(value)
+		await waitFor(() => expect(view.result.current).toMatchObject({ state: 'synced', message: '飞书内容已是最新。' }))
+		const check = deferred<void>()
+		value.holdCheck(check.promise)
+		let checking!: Promise<void>
+		act(() => { checking = requestCloudNotesEnable('Workshop Wiki') })
+		await waitFor(() => expect(value.requests.some(({ op }) => op === 'check')).toBe(true))
+		const lookup = deferred<TranscriptRecord | null>()
+		mocks.read.mockReturnValueOnce(lookup.promise)
+		await act(() => requestCloudNoteSync(value.job))
+		expect(view.result.current).toMatchObject({ state: 'queued', url: expect.any(String) })
+		await act(async () => { check.resolve(); await checking })
+		await waitFor(() => expect(view.result.current).toMatchObject({ state: 'syncing', url: expect.any(String) }))
+		lookup.resolve({ version: 1, name: value.job.name, sourcePath: value.job.path,
+			createdAt: new Date(0).toISOString(), segments: value.job.segments,
+			note: value.job.note, cloudNoteId: value.job.cloudNoteId, readingDraft: value.job.readingDraft })
+		await waitFor(() => expect(view.result.current).toMatchObject({ state: 'synced', message: '飞书内容已是最新。' }))
+	})
+
 	it('archives the selected reading draft when a new private Wiki is enabled', async () => {
 		const value = fixture()
 		const view = await start(value)
@@ -185,7 +321,7 @@ describe('cloud note synchronization', () => {
 		const value = fixture({ enabled: true, linked: true, createReplyLost: true, hasReading: true })
 		const first = await start(value)
 		await act(() => requestCloudNoteSync(value.job))
-		await waitFor(() => expect(first.result.current?.state).toBe('error'))
+		await waitFor(() => expect(first.result.current).toMatchObject({ state: 'attention', message: expect.stringContaining('待核对') }))
 		first.unmount()
 		const reopened = await start(value)
 		await waitFor(() => expect(reopened.result.current?.state).toBe('synced'))
