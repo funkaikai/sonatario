@@ -1,0 +1,91 @@
+desktop/src/pages/main/components/process-workspace.test.tsx
+  s_46020af7d86030::t_5490e19374ba66 92-128
+  s_46020af7d86030::t_133183ef31f52f 59,63,66,74-75,78
+scripts/dsh-runtime/cloud-notes-runtime.test.mjs
+  s_46020af7d86030::t_1d51494a46d8c0 64-68
+desktop/src/pages/main/hooks/use-cloud-note-sync.ts
+  s_46020af7d86030::t_dabb27e205b2f3 123-124,126-128,132,162,182,206,278-279,346
+  s_46020af7d86030::t_54174c86be3cf8 113-114,121,138-139,265-268,337,370-372
+  s_d54c3a77987f5f::t_0026e3e41900e9 10,42,44,46,51,54,85-96,102,106-107,117-120,122,125,129,136,156,197,243,251,271-277,280-285,295,298-301,332-333,336,338-339,341-342,344,348-349,351,355-356,358-360,362,368,383-395
+  s_46020af7d86030::t_4e938d7d2e7f00 131,140,218-221
+  s_46020af7d86030::t_5f548003a39d9f 2,14,334-335,352,415-417
+  s_46020af7d86030::t_0fd0ae0a7eb930 375-379
+  s_46020af7d86030::t_d4561413d639b5 422-424,426-430
+desktop/src/pages/main/hooks/cloud-note-queue.ts
+  s_46020af7d86030::t_d98805b3ace619 1-80
+desktop/src-tauri/resources/media-NOTICE.md
+  s_46020af7d86030::t_823adffb439a68 3,6
+docs/releases/3.3.0-beta.3.md
+  s_46020af7d86030::t_d4c8ff67c8a6c6 1-10
+desktop/src-tauri/src/agents/cloud_notes.rs
+  s_46020af7d86030::t_aa203acbdf0cf2 2-3,449-457,523-527,543-548
+scripts/dsh-runtime/cloud-notes-feishu.mjs
+  s_46020af7d86030::t_08ef7a7940ed55 91,220,312-313,319,321-326,347-348,360,377-385,403,412,420,461,495-496
+desktop/src/pages/main/components/article-task-row.tsx
+  s_46020af7d86030::t_f724d40d0b8a56 24
+  s_46020af7d86030::t_c4ecd67f2d868a 1-23,25-33
+desktop/src/lib/cloud-notes-state.ts
+  s_46020af7d86030::t_46c2e0a4c5bf9d 24
+desktop/src/pages/main/components/cloud-note-actions.test.tsx
+  s_46020af7d86030::t_53fc9617a923eb 35-47
+  s_46020af7d86030::t_7ece5ccbd5feae 48-58
+scripts/dsh-runtime/cloud-notes.mjs
+  s_46020af7d86030::t_fc463466e78740 61-63
+desktop/src-tauri/src/agents/cloud_notes/progress.rs
+  s_46020af7d86030::t_aa203acbdf0cf2 1-4,11-23,29-57,68-84
+  s_d54c3a77987f5f::t_b3d60c4611995d 5-10,24-28,58-67
+desktop/src/pages/main/hooks/use-cloud-note-sync.test.tsx
+  s_46020af7d86030::t_b89c4e1975f107 324
+  s_46020af7d86030::t_fc0505dbecb785 210-257
+  s_46020af7d86030::t_e40d0bcc4c9360 40-41,43,154-192
+  s_46020af7d86030::t_bb93ac6d502b6d 30-35,265,270
+  s_46020af7d86030::t_820f2bb0649967 79,91,126,258-264,266-269,271-281
+  s_46020af7d86030::t_4d3349cea828c1 193-209
+scripts/dsh-runtime/cloud-notes-feishu.test.mjs
+  s_46020af7d86030::t_b95e50ecba2993 289-293,304-317
+  s_46020af7d86030::t_f466090a239afe 318-319
+desktop/src/lib/cloud-notes.ts
+  s_46020af7d86030::t_2cfd799fcf7cce 43-44,160,169-170,180-189
+  s_46020af7d86030::t_97a433ee29a542 41,166-168,171-172
+  s_46020af7d86030::t_5f9c010ed578aa 22-38,40,42,146-155,158-159,161-165,173-179
+  s_46020af7d86030::t_4e938d7d2e7f00 39,83,190
+desktop/src/pages/main/components/cloud-note-actions.tsx
+  s_46020af7d86030::t_4e938d7d2e7f00 14,64,116-117
+  s_46020af7d86030::t_affde47a099b93 10,13,58,101,103-104,107-109,118
+desktop/src/lib/cloud-note-progress.test.ts
+  s_46020af7d86030::t_47e5da5730b727 1-51
+desktop/src/lib/cloud-note-display.ts
+  s_46020af7d86030::t_812cefbab381c8 1-34
+desktop/src/pages/main/components/cloud-sync-task.tsx
+  s_46020af7d86030::t_582c6123e8c21c 6,8-18,34-35,40
+  s_46020af7d86030::t_20ba82528728ce 1-5,7,19-33,36-39,41-55
+desktop/src/pages/main/components/article-task-board.tsx
+  s_46020af7d86030::t_42554fd1b87715 47
+  s_46020af7d86030::t_83d239ba915e3d 1-46,48-68
+desktop/src/pages/main/components/process-workspace.tsx
+  s_46020af7d86030::t_9bc65274af0329 8,32-35,42,49-63,73-74,78,82,84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "3ab5e243b4213b66024c914e68de1f3bd81d7403",
+  "prompts": {},
+  "sessions": {
+    "s_46020af7d86030": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ac6-c92d-7af2-8b8a-6112974de02d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    },
+    "s_d54c3a77987f5f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a23ac6-c92d-7af2-8b8a-6112974de02d",
+        "model": "unknown"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
