@@ -1,0 +1,62 @@
+desktop/src/providers/personal-workspace.tsx
+  s_f67cd4b513b37c::t_905c53fd55ac90 8,16-17,36,89-93
+desktop/src/pages/main/components/usage-overview.test.tsx
+  s_f67cd4b513b37c::t_0183c9c3196829 38,49,66
+desktop/src/pages/main/hooks/use-voice-inbox.tsx
+  s_f67cd4b513b37c::t_905c53fd55ac90 44
+desktop/src/pages/main/components/usage-overview.tsx
+  s_f67cd4b513b37c::t_905c53fd55ac90 1-2,7,16-21
+desktop/src/components/layout.tsx
+  s_f67cd4b513b37c::t_905c53fd55ac90 95,98,142
+  s_a405f206959584::t_76505766e5389b 94,143-159
+desktop/src/providers/notebook.tsx
+  s_f67cd4b513b37c::t_905c53fd55ac90 84,86-87
+desktop/src/pages/main/page.tsx
+  s_f67cd4b513b37c::t_905c53fd55ac90 118-119
+desktop/src-tauri/resources/media-NOTICE.md
+  s_46020af7d86030::t_5e64b57f4fcece 3,6
+desktop/src/pages/main/components/recents-sidebar.tsx
+  s_f67cd4b513b37c::t_905c53fd55ac90 530,600
+  s_a405f206959584::t_76505766e5389b 531
+docs/releases/3.3.0-beta.2.md
+  s_46020af7d86030::t_5e64b57f4fcece 1-8
+desktop/src/pages/main/page.test.tsx
+  s_a405f206959584::t_e19743e464b092 162,164-165,170,175-177,180-183,185-200
+  s_a405f206959584::t_1a2fb3fcf08635 22-24,27-31,171-172,184
+desktop/src/pages/main/components/personal-navigation.tsx
+  s_f67cd4b513b37c::t_905c53fd55ac90 45-46,56,61,65
+desktop/src/pages/main/components/transcript-view.tsx
+  s_f67cd4b513b37c::t_905c53fd55ac90 502,538
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "cba3e15d1f7d5bee5bc29f6c7812ec7760e2abba",
+  "prompts": {},
+  "sessions": {
+    "s_46020af7d86030": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ac6-c92d-7af2-8b8a-6112974de02d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    },
+    "s_a405f206959584": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c8c-d126-7ee2-bc09-058667472508",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    },
+    "s_f67cd4b513b37c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a23c8c-d126-7ee2-bc09-058667472508",
+        "model": "unknown"
+      },
+      "human_author": "fun.ma <fun.ma@ly.com>"
+    }
+  }
+}
