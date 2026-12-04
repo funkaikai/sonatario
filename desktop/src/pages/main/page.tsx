@@ -67,7 +67,6 @@ function MainContent() {
 				{personal.section === 'inbox' ? <PersonalInbox onRecord={voice.begin} />
 					: personal.section === 'note' ? <PersonalNoteEditor onOpenTranscript={media.openTranscript} />
 					: personal.section === 'actions' ? <PersonalActions onOpenTranscript={media.openTranscript} />
-					: personal.section === 'usage' ? <UsageOverview />
 					: notebook.open ? <NotebookLibrary /> : showComposer ? (
 					<IdleHero />
 				) : <SessionView />}
@@ -116,7 +115,8 @@ function Shell() {
 	return (
 		<><PersonalNavigation /><ProcessWorkspace renderLayout={(content, headerActions) => (
 			<Layout
-				headerActions={focusBottomBar ? null : headerActions}
+				workspaceOverlay={personal.usageOpen && <UsageOverview onBack={personal.toggleUsage} />}
+				headerActions={focusBottomBar || personal.usageOpen ? null : headerActions}
 				focusBottomBar={focusBottomBar}
 				bottomBar={<ConversationSlot onFocusChange={setChatFocused} />}
 				sidebar={

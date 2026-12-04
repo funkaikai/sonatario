@@ -35,7 +35,7 @@ describe('Agent usage overview', () => {
 				latest: { at, outcome: 'reported', counts: { candidateOutputTokens: 19, outputTokens: null, reasoningTokens: 7 } } },
 			codex: { ...codex, totals: { totalTokens: 37, candidateOutputTokens: 7 } },
 		})
-		render(<UsageOverview />)
+		render(<UsageOverview onBack={vi.fn()} />)
 		fireEvent.change(screen.getByLabelText('Agent'), { target: { value: 'gemini' } })
 		const gemini = within(screen.getByRole('region', { name: 'Gemini CLI用量' }))
 		await waitFor(() => expect(gemini.getAllByText('候选输出')).toHaveLength(1))
@@ -46,7 +46,7 @@ describe('Agent usage overview', () => {
 	})
 
 	it('keeps independent histories across the overview filter and distinguishes zero from unknown', async () => {
-		render(<UsageOverview />)
+		render(<UsageOverview onBack={vi.fn()} />)
 		fireEvent.change(screen.getByLabelText('Agent'), { target: { value: 'codex' } })
 		const codexUsage = within(await screen.findByRole('region', { name: 'Codex用量' }))
 		await waitFor(() => expect(codexUsage.getByText('codex-model')).toBeTruthy())
@@ -63,7 +63,7 @@ describe('Agent usage overview', () => {
 	})
 
 	it('refreshes on a saved usage event and releases the listener on close', async () => {
-		const view = render(<UsageOverview />)
+		const view = render(<UsageOverview onBack={vi.fn()} />)
 		const overview = within(screen.getByRole('region', { name: '总览' }))
 		await overview.findByText('108')
 		await waitFor(() => expect(mocks.listen).toHaveBeenCalledExactlyOnceWith('agent-usage-changed', expect.any(Function)))

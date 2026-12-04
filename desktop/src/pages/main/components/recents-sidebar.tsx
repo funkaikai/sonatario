@@ -527,7 +527,8 @@ export default function RecentsSidebar() {
 	const collectionJobs = liveJobs.filter((job) => hasGroup(job))
 	const recentEntries = entries.filter((entry) => !ungroupedLive.some((job) => job.savedPath === entry.path))
 
-	const activePath = personal?.section || notebook?.open ? null : queue.selectedJob?.savedPath ?? null
+	const mediaVisible = !personal?.usageOpen && !personal?.section && !notebook?.open
+	const activePath = mediaVisible ? queue.selectedJob?.savedPath ?? null : null
 
 	async function open(entry: TranscriptEntry) {
 		personal?.close()
@@ -596,7 +597,7 @@ export default function RecentsSidebar() {
 					</div>
 					<div className="min-h-0 overflow-y-auto px-2">
 						{ungroupedLive.map((job) => (
-							<SessionRow key={job.id} job={job} active={!personal?.section && !notebook?.open && job.id === queue.selectedId} onOpen={() => { personal?.close(); notebook?.close(); queue.selectJob(job.id) }} onCancel={() => cancellation.requestCancel(job.id)} />
+							<SessionRow key={job.id} job={job} active={mediaVisible && job.id === queue.selectedId} onOpen={() => { personal?.close(); notebook?.close(); queue.selectJob(job.id) }} onCancel={() => cancellation.requestCancel(job.id)} />
 						))}
 					</div>
 				</section>

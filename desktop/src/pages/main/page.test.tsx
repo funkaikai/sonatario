@@ -19,11 +19,16 @@ vi.mock('./session', () => ({
 vi.mock('~/components/layout', () => ({
 	SIDEBAR_STORAGE_KEY: 'test:sidebar',
 	TOGGLE_SIDEBAR_EVENT: 'test:toggle-sidebar',
-	default: ({ children, sidebar, bottomBar, focusBottomBar }: { children: ReactNode; sidebar: ReactNode; bottomBar: ReactNode; focusBottomBar?: boolean }) => (
+	default: ({ children, sidebar, bottomBar, focusBottomBar, workspaceOverlay }: {
+		children: ReactNode; sidebar: ReactNode; bottomBar: ReactNode; focusBottomBar?: boolean; workspaceOverlay?: ReactNode
+	}) => (
 		<div>
 			{sidebar}
-			<main hidden={focusBottomBar}>{children}</main>
-			{bottomBar}
+			<div aria-hidden={workspaceOverlay ? true : undefined} inert={workspaceOverlay ? true : undefined}>
+				<main hidden={focusBottomBar}>{children}</main>
+				{bottomBar}
+			</div>
+			{workspaceOverlay}
 		</div>
 	),
 }))
@@ -154,17 +159,44 @@ describe('starting a new transcription session', () => {
 		expect(screen.getByText('原任务')).toBeTruthy()
 		expect(screen.getByTestId('document-chat')).toBeTruthy()
 	})
-	it('opens the usage page from the sidebar and restores the selected article on navigation', () => {
+	it.each(['返回', '用量'])('keeps the same reader and reading position when leaving usage via %s', (exit) => {
 		renderReader(<Fixture status="done" />)
+		const reader = screen.getByTestId('session-view')
+		reader.scrollTop = 740
 		const usage = screen.getByRole('button', { name: '用量' })
 		fireEvent.click(usage)
 		expect(usage.getAttribute('aria-pressed')).toBe('true')
 		expect(screen.getByRole('region', { name: 'Token 用量' })).toBeTruthy()
-		expect(screen.queryByTestId('document-chat')).toBeNull()
-		fireEvent.click(screen.getByRole('button', { name: '查看原任务' }))
+		expect(screen.queryByRole('button', { name: '导出' })).toBeNull()
+		expect(screen.queryByRole('button', { name: '专注对话' })).toBeNull()
+		fireEvent.click(screen.getByRole('button', { name: exit }))
 		expect(usage.getAttribute('aria-pressed')).toBe('false')
 		expect(screen.queryByRole('region', { name: 'Token 用量' })).toBeNull()
+		expect(screen.getByRole('button', { name: '导出' })).toBeTruthy()
+		expect(screen.getByTestId('session-view')).toBe(reader)
+		expect(reader.scrollTop).toBe(740)
 		expect(screen.getByTestId('document-chat')).toBeTruthy()
+	})
+	it('returns to the same inbox or library that opened usage', () => {
+		render(<Fixture status="done" />)
+		const inbox = screen.getByRole('region', { name: '收件箱' })
+		fireEvent.click(screen.getByRole('button', { name: '用量' }))
+		fireEvent.click(screen.getByRole('button', { name: '返回' }))
+		expect(screen.getByRole('region', { name: '收件箱' })).toBe(inbox)
+
+		fireEvent.click(screen.getByRole('button', { name: '查看原任务' }))
+		fireEvent.click(screen.getByRole('button', { name: '打开笔记库' }))
+		const library = screen.getByRole('region', { name: '笔记库' })
+		fireEvent.click(screen.getByRole('button', { name: '用量' }))
+		fireEvent.click(screen.getByRole('button', { name: '用量' }))
+		expect(screen.getByRole('region', { name: '笔记库' })).toBe(library)
+	})
+	it('leaves usage immediately when a different sidebar destination is selected', () => {
+		render(<Fixture status="done" />)
+		fireEvent.click(screen.getByRole('button', { name: '用量' }))
+		fireEvent.click(screen.getByRole('button', { name: '查看原任务' }))
+		expect(screen.queryByRole('region', { name: 'Token 用量' })).toBeNull()
+		expect(screen.getByText('原任务')).toBeTruthy()
 	})
 	it('hides the mounted reader and process workspace while chat is focused and restores them', () => {
 		renderReader(<Fixture status="done" />)

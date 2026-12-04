@@ -499,6 +499,7 @@ export default function TranscriptView({
 	useEffect(() => {
 		function onKeyDown(event: KeyboardEvent) {
 			if (event.key !== ' ' && event.code !== 'Space') return
+			if (scrollRef.current?.closest('[inert]')) return
 			if (event.metaKey || event.ctrlKey || event.altKey) return
 			const target = event.target as HTMLElement | null
 			if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
@@ -534,7 +535,7 @@ export default function TranscriptView({
 		}
 		// Keys land on the document until something inside the list has focus, so listen there.
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (!SCROLL_KEYS.includes(event.key)) return
+			if (!SCROLL_KEYS.includes(event.key) || element.closest('[inert]')) return
 			const target = event.target as HTMLElement | null
 			if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
 			if (target && target !== document.body && !element.contains(target)) return

@@ -1,8 +1,10 @@
+import { ArrowLeft } from 'lucide-react'
+import { Button } from '~/components/ui/button'
 import { useId, useState } from 'react'
 import { AgentUsagePanel, summarizeAgentUsage, useAgentUsage } from '~/components/agent-usage'
 import { AGENTS, isAgentId, type AgentId } from '~/lib/ai/config'
 
-export default function UsageOverview() {
+export default function UsageOverview({ onBack }: { onBack: () => void }) {
 	const state = useAgentUsage()
 	const [selection, setSelection] = useState<AgentId | 'all'>('all')
 	const filterId = useId()
@@ -11,7 +13,12 @@ export default function UsageOverview() {
 	return <section aria-label="Token 用量" className="h-full min-h-0 overflow-y-auto px-5 py-8 sm:px-8">
 		<div className="mx-auto max-w-4xl space-y-5">
 			<header className="space-y-1">
-				<h1 className="text-2xl font-semibold">Token 用量</h1>
+				<div className="flex items-center gap-2">
+					<Button type="button" size="sm" variant="ghost" onClick={onBack}>
+						<ArrowLeft aria-hidden="true" className="h-4 w-4 rtl:rotate-180" />返回
+					</Button>
+					<h1 className="text-2xl font-semibold">Token 用量</h1>
+				</div>
 				<p className="text-sm text-muted-foreground">Sonatario 在本机发起的 CLI Agent 请求。</p>
 			</header>
 			<section aria-label="总览" className="grid grid-cols-2 gap-3 rounded-xl border border-border/60 px-4 py-4 sm:grid-cols-3">

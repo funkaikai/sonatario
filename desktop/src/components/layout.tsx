@@ -91,9 +91,11 @@ interface LayoutProps {
 	bottomBar?: ReactNode
 	/** Hide the mounted reader while the footer takes the workspace. */
 	focusBottomBar?: boolean
+	/** Temporary view above the mounted workspace, preserving its scroll and drafts. */
+	workspaceOverlay?: ReactNode
 }
 
-export default function Layout({ children, sidebar, bottomBar, headerActions, focusBottomBar = false }: LayoutProps) {
+export default function Layout({ children, sidebar, bottomBar, headerActions, focusBottomBar = false, workspaceOverlay }: LayoutProps) {
 	const [settingsVisible, setSettingsVisible] = useState(false)
 	const [settingsScrollTo, setSettingsScrollTo] = useState<string | undefined>(undefined)
 	// Only the main page renders a Recents sidebar, so only it gets the toggle.
@@ -137,19 +139,25 @@ export default function Layout({ children, sidebar, bottomBar, headerActions, fo
 				{sidebar}
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background" style={{ direction: getTextDirection() }}>
 					<header data-tauri-drag-region className="flex h-14 shrink-0 items-center justify-end gap-2 px-4" style={{ direction: 'ltr' }}>{headerActions}</header>
-					{/*
-					 * The main page owns its scrolling (transcript pane, file rail), so the shell must not
-					 * scroll too — otherwise the rails drift away under the reader. Other pages scroll here.
-					 * overflow-x-hidden: offscreen export copies must not turn into a sideways scroll (RTL).
-					 */}
-					<div hidden={focusBottomBar} style={focusBottomBar ? { display: 'none' } : undefined}
-						className={cn('min-h-0 flex-1 overflow-x-hidden', showSidebarToggle ? 'overflow-y-hidden' : 'overflow-y-auto px-4 pb-4')}>
-						<PageTransition fill={showSidebarToggle}>
-							<div className="stagger-in h-full">{children}</div>
-						</PageTransition>
+					<div className="relative flex min-h-0 flex-1 flex-col">
+						<div inert={Boolean(workspaceOverlay)} aria-hidden={workspaceOverlay ? true : undefined}
+							className={cn('flex min-h-0 flex-1 flex-col', workspaceOverlay && 'invisible')}>
+							{/*
+							 * The main page owns its scrolling (transcript pane, file rail), so the shell must not
+							 * scroll too — otherwise the rails drift away under the reader. Other pages scroll here.
+							 * overflow-x-hidden: offscreen export copies must not turn into a sideways scroll (RTL).
+							 */}
+							<div hidden={focusBottomBar} style={focusBottomBar ? { display: 'none' } : undefined}
+								className={cn('min-h-0 flex-1 overflow-x-hidden', showSidebarToggle ? 'overflow-y-hidden' : 'overflow-y-auto px-4 pb-4')}>
+								<PageTransition fill={showSidebarToggle}>
+									<div className="stagger-in h-full">{children}</div>
+								</PageTransition>
+							</div>
+							{/* The footer fills the workspace; the sidebar stays full height beside it. */}
+							{bottomBar}
+						</div>
+						{workspaceOverlay && <div className="absolute inset-0 bg-background">{workspaceOverlay}</div>}
 					</div>
-					{/* The footer fills the workspace; the sidebar stays full height beside it. */}
-					{bottomBar}
 				</div>
 			</div>
 		</div>

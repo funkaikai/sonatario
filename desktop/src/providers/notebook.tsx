@@ -81,8 +81,10 @@ export function useOptionalNotebook() { return useContext(NotebookContext) }
 /** Optional for legacy/isolated sidebar mounts; the production shell always supplies the provider. */
 export function NotebookEntry() {
 	const notebook = useContext(NotebookContext)
+	const personal = useOptionalPersonalWorkspace()
 	if (!notebook) return null
-	return <Button variant={notebook.open ? 'secondary' : 'ghost'} aria-pressed={notebook.open}
+	const selected = notebook.open && !personal?.usageOpen
+	return <Button variant={selected ? 'secondary' : 'ghost'} aria-pressed={selected}
 		className="h-9 w-full justify-start gap-2 rounded-xl px-3 text-[13px]" onClick={notebook.show}>
 		<NotebookPen className="h-4 w-4 text-muted-foreground" />笔记库
 	</Button>

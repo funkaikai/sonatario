@@ -5,7 +5,7 @@ import {
 } from '~/lib/personal-workspace'
 import { mutatePersonalWorkspace, readPersonalWorkspace } from '~/lib/personal-workspace-store'
 
-type PersonalWorkspaceTab = 'inbox' | 'actions' | 'usage'
+type PersonalWorkspaceTab = 'inbox' | 'actions'
 export type PersonalWorkspaceSection = PersonalWorkspaceTab | 'note' | null
 export interface PersonalWorkspaceNavigation {
 	data: WorkspaceData
@@ -13,6 +13,8 @@ export interface PersonalWorkspaceNavigation {
 	error: string
 	reload: () => Promise<void>
 	section: PersonalWorkspaceSection
+	usageOpen: boolean
+	toggleUsage: () => void
 	show: (section: PersonalWorkspaceTab) => void
 	close: () => void
 	selectedNoteId: string | null
@@ -31,6 +33,7 @@ export function PersonalWorkspaceProvider({ children, initialSection = null }: {
 	const [loading, setLoading] = useState(true)
 	const [error, setError] = useState('')
 	const [section, setSection] = useState<PersonalWorkspaceSection>(initialSection)
+	const [usageOpen, setUsageOpen] = useState(false)
 	const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
 	const live = useRef(true)
 	const ready = useRef(false)
@@ -83,10 +86,11 @@ export function PersonalWorkspaceProvider({ children, initialSection = null }: {
 		const task = toggledActionTask(current, id)
 		return { data: { ...current, tasks: current.tasks.map((item) => item.id === id ? task : item) }, result: undefined }
 	}), [change])
-	const show = useCallback((next: PersonalWorkspaceTab) => setSection(next), [])
-	const close = useCallback(() => setSection(null), [])
-	const openNote = useCallback((id: string) => { setSelectedNoteId(id); setSection('note') }, [])
-	return <PersonalWorkspaceContext.Provider value={{ data, loading, error, reload, section, show, close, selectedNoteId, openNote,
+	const navigate = useCallback((next: PersonalWorkspaceSection) => { setUsageOpen(false); setSection(next) }, [])
+	const toggleUsage = useCallback(() => setUsageOpen(open => !open), [])
+	const close = useCallback(() => navigate(null), [navigate])
+	const openNote = useCallback((id: string) => { setSelectedNoteId(id); navigate('note') }, [navigate])
+	return <PersonalWorkspaceContext.Provider value={{ data, loading, error, reload, section, usageOpen, toggleUsage, show: navigate, close, selectedNoteId, openNote,
 		createNote, updateNote, organizeNote, createTask, toggleTask }}>{children}</PersonalWorkspaceContext.Provider>
 }
 

@@ -41,7 +41,7 @@ export function useVoiceInbox() {
 			await latest.current.personal.createNote({ text, title, origin: 'recording', transcriptPath: job.savedPath })
 			setArmed(false); setError(''); waiting.current = null
 			// A background completion never interrupts a document the user chose to read meanwhile.
-			if (latest.current.session.queue.selectedId === job.id && !latest.current.personal.section) latest.current.personal.show('inbox')
+			if (latest.current.session.queue.selectedId === job.id && !latest.current.personal.section && !latest.current.personal.usageOpen) latest.current.personal.show('inbox')
 		} catch { setError('录音已保存在最近记录中，但尚未加入收件箱。请重试收录。') }
 		finally { writing.current = false }
 	}, [])
