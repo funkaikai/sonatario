@@ -52,6 +52,13 @@ export function createCloudNoteQueue(
 	}
 	return {
 		has: (id: string) => running?.job.id === id || waiting.some((task) => task.job.id === id),
+		removeWaiting(id: string) {
+			const index = waiting.findIndex((task) => task.job.id === id)
+			if (index >= 0) {
+				waiting.splice(index, 1)
+				positions()
+			}
+		},
 		enqueue(job: Job, reason: Reason, decision?: Decision, expected?: ComparedVersions) {
 			if (stopped) return
 			if (running?.job.id === job.id && !decision && (reason !== 'changed' || !running.readingLocal)) {

@@ -4,6 +4,7 @@ import type { CollectionMembership } from './media-collection'
 export type FavoritesPlatform = 'bilibili' | 'youtube' | 'douyin'
 export type FavoriteState = 'pending' | 'submitted' | 'done' | 'ignored'
 export interface FavoritesAuth { platform: FavoritesPlatform; connected: boolean; accountKey?: string | null }
+export interface FavoritesLoginChallenge { connected: boolean; qrImageDataUrl?: string | null }
 export interface FavoriteFolder { id: string; title: string; url: string; count?: number | null }
 export interface FavoriteItem {
 	id: string; title: string; url: string; author?: string | null; duration?: number | null
@@ -18,17 +19,19 @@ export interface FavoriteSelection { source: FavoriteSource; item: FavoriteItem 
 export interface FavoriteReference { sourceId: string; itemId: string }
 export const FAVORITES_PLATFORMS: FavoritesPlatform[] = ['bilibili', 'youtube', 'douyin']
 export const FAVORITES_LABELS: Record<FavoritesPlatform, string> = { bilibili: 'B 站', youtube: 'YouTube', douyin: '抖音' }
+export const FAVORITES_SETTINGS_LABELS: Record<FavoritesPlatform, string> = { bilibili: 'B 站收藏', youtube: 'YouTube 收藏', douyin: '抖音收藏' }
 export const FAVORITES_CHANGED = 'sonatario:favorites-changed'
 export const FAVORITES_LIMIT = 20
 export const favoritesApi = {
 	status: () => invoke<FavoritesAuth[]>('favorites_status'),
-	startLogin: (platform: FavoritesPlatform) => invoke<void>('favorites_start_login', { platform }),
+	startLogin: (platform: FavoritesPlatform) => invoke<FavoritesLoginChallenge | null>('favorites_start_login', { platform }),
 	finishLogin: (platform: FavoritesPlatform) => invoke<FavoritesAuth>('favorites_finish_login', { platform }),
 	importCookies: (platform: FavoritesPlatform) => invoke<FavoritesAuth | null>('favorites_import_cookies', { platform }),
 	disconnect: (platform: FavoritesPlatform) => invoke<void>('favorites_disconnect', { platform }),
 	folders: (platform: FavoritesPlatform) => invoke<FavoriteFolder[]>('favorites_folders', { platform }),
 	catalog: () => invoke<FavoritesCatalog>('favorites_catalog'),
-	selectSources: (platform: FavoritesPlatform, folderIds: string[]) => invoke<FavoritesCatalog>('favorites_select_sources', { platform, folderIds }),
+	selectSources: (platform: FavoritesPlatform, folderIds: string[], expectedAccountKey?: string) =>
+		invoke<FavoritesCatalog>('favorites_select_sources', { platform, folderIds, expectedAccountKey }),
 	sync: (sourceId?: string) => invoke<FavoritesCatalog>('favorites_sync', { sourceId: sourceId ?? null }),
 	setState: (sourceId: string, itemIds: string[], state: FavoriteState) => invoke<FavoritesCatalog>('favorites_set_item_state', { sourceId, itemIds, state }),
 }

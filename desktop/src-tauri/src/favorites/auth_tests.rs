@@ -63,17 +63,8 @@ fn stable_uids_namespace_accounts_without_exposing_them() {
     };
     assert_eq!(bili("user-one", "session-one"), bili("user-one", "session-two"));
     assert_ne!(bili("user-one", "session-one"), bili("user-two", "session-one"));
-    let douyin = |uid: &str, token: &str| {
-        let cookies = parse_jar(
-            Platform::Douyin,
-            &jar(&(row(".douyin.com", "sessionid", token) + &row(".douyin.com", "uid_tt", uid))),
-            100,
-        )
-        .unwrap();
-        make_session(Platform::Douyin, &cookies).unwrap().account_key
-    };
-    assert_eq!(douyin("user-one", "session-one"), douyin("user-one", "session-two"));
-    assert_ne!(bili("user-one", "session-one"), douyin("user-one", "session-one"));
+    let cookie = parse_jar(Platform::Douyin, &jar(&row(".douyin.com", "sessionid", "old-session")), 100).unwrap();
+    assert!(make_session(Platform::Douyin, &cookie).is_err());
 }
 
 #[test]

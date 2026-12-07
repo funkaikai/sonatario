@@ -20,7 +20,7 @@ async fn douyin_cookie_error_does_not_assume_the_browser_session_is_invalid() {
         "/unused", directory.path(), Instant::now(), None, DownloadKind::Audio, None).await.unwrap_err();
     assert!(error.to_string().contains("会话校验或平台兼容问题"));
     assert!(error.to_string().contains("本次未携带登录态"));
-    assert!(error.to_string().contains("设置 → 收藏来源 → 抖音"));
+    assert!(!error.to_string().contains("收藏"));
     assert!(error.to_string().contains("本地文件"));
     assert!(!error.to_string().contains("需要有效的抖音浏览器会话"));
     assert!(!error.to_string().contains("B 站"));

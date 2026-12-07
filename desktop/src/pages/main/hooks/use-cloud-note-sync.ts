@@ -8,6 +8,8 @@ import { projectDisplayName } from '~/lib/project-name'
 import { listTranscripts, readTranscript, TRANSCRIPTS_CHANGED_EVENT } from '~/lib/transcripts-store'
 import { noteEditorDraft, noteDraftSaving, subscribeNoteDrafts } from '../components/note-editor-state'
 import { createCloudNoteQueue, inCloudNotesLane, type CloudNoteTask } from './cloud-note-queue'
+import { beginCloudNoteStop, clearCloudNoteStop } from '~/lib/cloud-notes'
+import { blocksCloudSync, finishCloudNoteStop, restoredStop } from './cloud-note-stop'
 import type { Job, TranscribeQueue } from './transcribe-queue-types'
 
 const CHECK_INTERVAL = 5 * 60_000
@@ -52,6 +54,8 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 		let cursor = 0
 		let scanning = false
 		const polledAt = new Map<string, number>()
+		const cancelling = new Set<string>()
+		const isBlocked = (job: Job) => cancelling.has(job.id) || blocksCloudSync(getCloudNoteStatus(job.cloudNoteId ?? job.id))
 		function loadConnection() {
 			const connection = getCloudNotesCachedSettings()
 			if (!connection?.enabled || connection.paused || !connection.connectionId || !connection.spaceId) throw new Error('请先启用云笔记同步。')
@@ -84,13 +88,14 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 		}
 		async function synchronize(task: CloudNoteTask) {
 			const { job: initial, decision, expected } = task
+			if (isBlocked(initial)) return
 			let displayId = initial.cloudNoteId ?? initial.id
 			let detail: CloudNoteActivity = { phase: 'prepare' }
 			let publishing = false
 			function report(activity: CloudNoteActivity, changing = false) {
 				if (changing) publishing = true
 				detail = { ...detail, ...activity }
-				if (active && (task.reason !== 'poll' || publishing)) setCloudNoteProgress(displayId, 'syncing', detail)
+				if (active && !isBlocked(initial) && (task.reason !== 'poll' || publishing)) setCloudNoteProgress(displayId, 'syncing', detail)
 			}
 			task.reveal = () => report(detail)
 			report(detail)
@@ -98,6 +103,7 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 			let job = getJob(initial.id, initial)!
 			if (isEditing(job) || job.status !== 'done' || !job.segments.length) throw new Error('请先保存并退出笔记编辑。')
 			const id = await current.current.queue.prepareCloudNote(job.id)
+			if (isBlocked(initial)) return
 			job = getJob(job.id, job)!
 			task.readingLocal = true
 			const disk = job.savedPath ? await readTranscript(job.savedPath) : undefined
@@ -109,18 +115,21 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 			if (journal.connectionId && journal.connectionId !== connectionId) throw new Error('云笔记记录属于另一个连接。')
 			journal.connectionId = connectionId
 			const link: Link = journal.links[id] ??= { operationId: crypto.randomUUID() }
+			if (link.stop) { restore(id, link); return }
+			if (isBlocked(initial)) return
 			const previousPath = link.path
 			let confirmedAt = link.lastConfirmedAt
 			let confirmedImages = link.baseline?.images?.length
 			link.path = job.savedPath
 			const checkpoint = () => saveCloudNotesJournal(journal)
 			const show = (state: CloudNoteStatus) => {
-				if (!active) return
+				if (!active || isBlocked(initial)) return
 				if (initial.id !== id) setCloudNoteStatus(initial.id, undefined)
 				setCloudNoteStatus(id, { url: documentUrl(link.document), kind: detail.kind ?? link.publication?.kind,
 					lastConfirmedAt: confirmedAt, confirmedImages, ...state })
 			}
 			const execute = <T,>(request: Record<string, unknown>) => {
+				if (isBlocked(initial)) throw new Error('本篇正在停止同步。')
 				report({ phase: request.op === 'create' ? 'prepare' : 'compare' }, request.op !== 'read')
 				return executeCloudNotes<T>(request, (event: CloudOperationProgress) => report({
 					phase: event.phase,
@@ -155,6 +164,7 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 				const local = !useNote && generated ? { title: generated.title, body: generated.body } : noteVersion(job)
 				report({ kind: link.pending?.publication?.kind ?? publication?.kind ?? link.publication?.kind })
 				if (!link.baseline || decision || link.path !== previousPath) await matchingProjects(id, job.savedPath)
+				if (isBlocked(initial)) return
 				if (!link.document) {
 					const op = link.attempted ? 'recoverDoc' : 'create'
 					link.attempted = true
@@ -204,6 +214,7 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 					return
 				}
 				const remote = await execute<CloudSnapshot>({ op: 'read', ...target })
+				if (isBlocked(initial)) return
 				const remoteBaseline = await snapshotBaseline(remote)
 				if (remoteBaseline.originalHash !== link.baseline.originalHash) {
 					show({ state: 'attention', message: '飞书中的原始转录已改动，请打开文档核对。' })
@@ -247,6 +258,7 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 					return
 				}
 				if (decision === 'pull' || typeof decision === 'object' || (!localChanged && !needsImages && remoteChanged && !link.pending)) {
+					if (isBlocked(initial)) return
 					const next = typeof decision === 'object' ? { title: decision.title.trim(), body: normalizeCloudText(decision.body) } : remote
 					report({ phase: 'pull' }, true)
 					if (!await current.current.queue.applyCloudNote(job.id, noteVersion(live), next)) {
@@ -272,17 +284,17 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 			try {
 				if (active) await synchronize(task)
 			} catch (error) {
-				if (active) setCloudNoteStatus(getJob(task.job.id)?.cloudNoteId ?? task.job.cloudNoteId ?? task.job.id,
+				if (active && !isBlocked(task.job)) setCloudNoteStatus(getJob(task.job.id)?.cloudNoteId ?? task.job.cloudNoteId ?? task.job.id,
 					{ state: 'error', message: error instanceof Error ? error.message : '同步失败。' })
 			} finally {
 				const id = getJob(task.job.id, task.job)?.cloudNoteId
 				if (id) polledAt.set(id, Date.now())
 			}
 		}, (task, ahead) => {
-			if (active) setCloudNoteProgress(task.job.cloudNoteId ?? task.job.id, 'queued', { ahead })
+			if (active && !isBlocked(task.job)) setCloudNoteProgress(task.job.cloudNoteId ?? task.job.id, 'queued', { ahead })
 		})
 		hasTask.current = tasks.has
-		submit.current = (job) => tasks.enqueue(job, 'changed')
+		submit.current = (job) => { if (!isBlocked(job)) tasks.enqueue(job, 'changed') }
 		async function finishInitialization(journal: Awaited<ReturnType<typeof loadCloudNotesJournal>>) {
 			const initialization = journal.initializing
 			if (!initialization) return
@@ -295,7 +307,47 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 				if (job) tasks.enqueue(job, 'changed')
 			}
 		}
-		const unbind = registerCloudNoteActions({ sync: async (job, decision, expected) => {
+		async function cancel(job: Job) {
+			if (cancelling.has(job.id)) return
+			const settings = getCloudNotesCachedSettings()
+			if (!settings?.enabled || !settings.connectionId || !settings.spaceId) throw new Error('请先连接本篇原先绑定的飞书知识库。')
+			const { connectionId, spaceId } = settings
+			cancelling.add(job.id)
+			tasks.removeWaiting(job.id)
+			nextAutomatic.current.delete(job.id)
+			requested.current.delete(job.id)
+			let displayId = job.cloudNoteId ?? job.id
+			setCloudNoteStatus(displayId, { state: 'stopping' })
+			try {
+				const id = getJob(job.id, job)?.cloudNoteId ?? await current.current.queue.prepareCloudNote(job.id)
+				const live = getJob(job.id, job)!
+				const path = live.savedPath
+				if (!path || live.cloudNoteId !== id || current.current.queue.jobs.filter((item) => item.cloudNoteId === id).length > 1
+					|| (await matchingProjects(id, path))?.path !== path)
+					throw new Error('无法唯一确认本篇对应的本机转录。')
+				displayId = id
+				setCloudNoteStatus(id, { state: 'stopping' })
+				await beginCloudNoteStop(id, connectionId)
+				const message = await inCloudNotesLane(() => finishCloudNoteStop(id, connectionId, spaceId, path))
+				if (job.id !== id) setCloudNoteStatus(job.id, undefined)
+				setCloudNoteStatus(id, { state: 'stopped', message })
+			} catch (error) {
+				if (job.id !== displayId) setCloudNoteStatus(job.id, undefined)
+				setCloudNoteStatus(displayId, { state: 'stopError', message: error instanceof Error ? error.message : '停止同步未完成，请重试。' })
+				throw error
+			} finally {
+				cancelling.delete(job.id)
+			}
+		}
+		const unbind = registerCloudNoteActions({ cancel, sync: async (job, decision, expected) => {
+			if (isBlocked(job)) {
+				const id = getJob(job.id, job)?.cloudNoteId
+				if (!id || cancelling.has(job.id) || decision || getCloudNoteStatus(id)?.state !== 'stopped')
+					throw new Error('请先核对本篇停止同步的结果。')
+				const { connectionId } = loadConnection()
+				await inCloudNotesLane(() => clearCloudNoteStop(id, connectionId))
+				setCloudNoteStatus(id, undefined)
+			}
 			requested.current.add(job.id)
 			tasks.enqueue(job, 'manual', decision, expected)
 		}, enable: (name) => inCloudNotesLane(async () => {
@@ -330,6 +382,13 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 			} finally { setCloudNotesContext({ initializing: false }) }
 		}) })
 		function restore(id: string, link: Link) {
+			if (link.stop) {
+				const status = getCloudNoteStatus(id)
+				if (status?.state !== 'stopping' && !(status?.state === 'stopError' && link.stop.state === 'requested') &&
+					!(status?.state === 'stopped' && link.stop.state === 'stopped'))
+					setCloudNoteStatus(id, { url: documentUrl(link.document), ...restoredStop(link.stop) })
+				return
+			}
 			if (getCloudNoteStatus(id)) return
 			const metadata = { url: documentUrl(link.document), kind: link.publication?.kind, lastConfirmedAt: link.lastConfirmedAt,
 				confirmedImages: link.baseline?.images?.length }
@@ -344,8 +403,8 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 			void (async () => {
 				const journal = await loadCloudNotesJournal()
 				if (!active || journal.connectionId && journal.connectionId !== settings.connectionId) return
-				const keys = Object.keys(journal.links)
-				for (const id of keys) restore(id, journal.links[id])
+				for (const [id, link] of Object.entries(journal.links)) restore(id, link)
+				const keys = Object.keys(journal.links).filter((id) => !journal.links[id].stop && !blocksCloudSync(getCloudNoteStatus(id)))
 				for (let count = 0; active && count < Math.min(keys.length, POLL_BUDGET); count++) {
 					const id = keys[cursor++ % keys.length]
 					const last = polledAt.get(id)
@@ -353,7 +412,7 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 					try {
 						const job = await findProject(id, journal.links[id].path)
 						if (!active || getCloudNotesCachedSettings()?.paused) break
-						if (job && !isEditing(job)) tasks.enqueue(job, 'poll')
+						if (job && !isEditing(job) && !isBlocked(job)) tasks.enqueue(job, 'poll')
 						if (!job) setCloudNoteStatus(id, { state: 'attention', message: '本机未找到已关联的转录。' })
 					} catch (error) {
 						if (active) setCloudNoteStatus(id, { state: 'attention', message: error instanceof Error ? error.message : '无法找到已关联转录。' })
@@ -404,6 +463,7 @@ export function useCloudNoteSync(queue: TranscribeQueue, projectsPath?: string |
 		function observe() {
 			const connection = getCloudNotesCachedSettings()
 			for (const job of current.current.queue.jobs) {
+				if (blocksCloudSync(getCloudNoteStatus(job.cloudNoteId ?? job.id))) continue
 				const previous = knownCompletion.current.get(job.id)
 				knownCompletion.current.set(job.id, Boolean(job.cloudArchiveReady))
 				if (!previous && job.cloudArchiveReady && connection?.enabled) nextAutomatic.current.add(job.id)

@@ -1,225 +1,289 @@
-//! Experimental: authenticated web favorites, without signing or bypassing platform checks.
+//! Read the current user's collection through the official Douyin CLI.
 use super::{
-    platforms::{self, Http, MAX_ITEMS},
-    types::{Folder, Item, Platform, Session},
+    douyin_cli::{Cli, ACCESS},
+    platforms::{self, MAX_ITEMS},
+    types::{Folder, Item, Session},
 };
-use eyre::{bail, Result};
-use reqwest::Method;
+use eyre::{bail, eyre, Result};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use tauri::AppHandle;
 use url::Url;
 
-const ENDPOINT: &str = "https://www.douyin.com/aweme/v1/web/aweme/listcollection/?aid=6383";
 const FOLDER_URL: &str = "https://www.douyin.com/user/self?showTab=collection";
-const PAGE_SIZE: usize = 20;
-
-fn folder() -> Folder {
-    Folder {
-        id: "collection".into(),
-        title: "我的收藏（实验性）".into(),
-        url: FOLDER_URL.into(),
-        count: None,
-    }
-}
+const PAGE_SIZE: usize = 30;
 
 pub(super) fn validate_folder(folder: &Folder) -> Result<()> {
     if folder.id != "collection" || folder.url != FOLDER_URL {
-        bail!("抖音首版仅支持本账号的默认收藏，请重新连接平台")
+        bail!("抖音仅支持本账号的默认收藏，请重新读取收藏夹。")
     }
     Ok(())
-}
-
-#[derive(Deserialize)]
-struct Page {
-    status_code: i64,
-    aweme_list: Option<Vec<Aweme>>,
-    cursor: Value,
-    has_more: Value,
-}
-
-#[derive(Deserialize)]
-struct Aweme {
-    aweme_id: Value,
-    #[serde(default)]
-    desc: String,
-    duration: Option<f64>,
-    author: Option<Author>,
-    video: Option<Value>,
-    #[serde(default)]
-    is_delete: Value,
-}
-#[derive(Deserialize)]
-struct Author {
-    nickname: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Profile {
-    status_code: i64,
-    user: Option<ProfileUser>,
-}
-
-#[derive(Deserialize)]
-struct ProfileUser {
-    uid: Value,
-}
-
-fn authenticated(profile: Profile) -> Result<()> {
-    if profile.status_code != 0 || profile.user.and_then(|user| scalar(&user.uid)).is_none() {
-        bail!("抖音未确认已登录，请在浏览器确认登录后重新连接；实验性接入暂不处理安全验证")
-    }
-    Ok(())
-}
-
-async fn check_session(http: &Http<'_>) -> Result<()> {
-    authenticated(
-        http.json(
-            Method::GET,
-            Url::parse("https://www.douyin.com/aweme/v1/web/user/profile/self/?aid=6383")?,
-            &[],
-        )
-        .await?,
-    )
-}
-
-fn more(value: &Value) -> Option<bool> {
-    match value {
-        Value::Bool(value) => Some(*value),
-        Value::Number(value) => match value.as_u64()? {
-            0 => Some(false),
-            1 => Some(true),
-            _ => None,
-        },
-        Value::String(value) => match value.as_str() {
-            "0" | "false" => Some(false),
-            "1" | "true" => Some(true),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-fn scalar(value: &Value) -> Option<String> {
-    let id = match value {
-        Value::String(id) => id.clone(),
-        Value::Number(id) => id.as_u64()?.to_string(),
-        _ => return None,
-    };
-    platforms::numeric_id(&id).then_some(id)
-}
-
-fn normalize(page: Page) -> Result<(Vec<Item>, Option<String>)> {
-    if page.status_code != 0 {
-        bail!("抖音拒绝读取收藏，登录态可能过期或需要浏览器安全验证；实验性接入暂不处理该验证")
-    }
-    let Some(has_more) = more(&page.has_more) else {
-        bail!("抖音收藏分页格式不完整，请稍后重试")
-    };
-    let Some(rows) = page.aweme_list else {
-        bail!("抖音未返回收藏清单，可能需要重新登录或浏览器验证")
-    };
-    if rows.len() > PAGE_SIZE || (has_more && rows.is_empty()) {
-        bail!("抖音收藏分页无效，请重新同步")
-    }
-    let next = if has_more {
-        Some(scalar(&page.cursor).ok_or_else(|| eyre::eyre!("抖音收藏分页游标无效"))?)
-    } else {
-        None
-    };
-    let mut items = Vec::new();
-    for row in rows {
-        // Image posts and other non-video favorites are not transcription inputs.
-        if row.video.is_none() {
-            continue;
-        }
-        let Some(id) = scalar(&row.aweme_id) else {
-            bail!("抖音收藏视频标识无效，请重新同步")
-        };
-        let available = more(&row.is_delete) != Some(true) && !row.desc.trim().is_empty();
-        items.push(Item {
-            url: format!("https://www.douyin.com/video/{id}"),
-            id,
-            title: platforms::title(&row.desc, "已失效视频"),
-            author: platforms::author(row.author.as_ref().and_then(|a| a.nickname.as_deref())),
-            duration: platforms::duration(row.duration.map(|v| v / 1000.0)),
-            available,
-        });
-    }
-    Ok((items, next))
-}
-
-async fn page(http: &Http<'_>, cursor: &str) -> Result<(Vec<Item>, Option<String>)> {
-    normalize(
-        http.json(
-            Method::POST,
-            Url::parse(ENDPOINT)?,
-            &[("count", PAGE_SIZE.to_string()), ("cursor", cursor.to_owned())],
-        )
-        .await?,
-    )
 }
 
 pub(super) async fn folders(app: &AppHandle, session: &Session) -> Result<Vec<Folder>> {
-    let http = Http::new(app, Platform::Douyin, session)?;
-    // Validate the session before advertising a connected personal library.
-    check_session(&http).await?;
-    page(&http, "0").await?;
-    Ok(vec![folder()])
+    let _access = ACCESS.lock().await;
+    let cli = Cli::new(app)?;
+    cli.verify(&session.account_key).await?;
+    Ok(vec![Folder {
+        id: "collection".into(),
+        title: "我的抖音收藏".into(),
+        url: FOLDER_URL.into(),
+        count: None,
+    }])
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Page {
+    items: Option<Vec<Row>>,
+    item_ids: Option<Vec<Value>>,
+    has_more: Value,
+    cursor: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Row {
+    item_info: ItemInfo,
+    related_user_info: Option<BTreeMap<String, RelatedUser>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct ItemInfo {
+    base_info: BaseInfo,
+    share_info: Option<ShareInfo>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct BaseInfo {
+    id: Value,
+    item_title: Option<String>,
+    desc: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct ShareInfo {
+    url: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct RelatedUser {
+    base_info: Option<UserInfo>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct UserInfo {
+    nickname: Option<String>,
+}
+
+fn number(value: &Value) -> Option<u64> {
+    match value {
+        Value::String(s) if !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()) => s.parse().ok(),
+        _ => value.as_u64(),
+    }
+}
+
+fn id(value: &Value) -> Result<String> {
+    number(value)
+        .filter(|n| *n > 0)
+        .map(|n| n.to_string())
+        .ok_or_else(|| eyre!("抖音收藏中的作品标识无效。"))
+}
+
+fn more(value: &Value) -> Result<bool> {
+    match (value.as_bool(), number(value), value.as_str()) {
+        (Some(b), _, _) => Ok(b),
+        (_, Some(1), _) | (_, _, Some("true")) => Ok(true),
+        (_, Some(0), _) | (_, _, Some("false")) => Ok(false),
+        _ => bail!("抖音收藏未返回有效的分页状态。"),
+    }
+}
+
+fn item_url(id: &str, share: Option<&str>) -> String {
+    let note = share.and_then(|s| Url::parse(s).ok()).is_some_and(|u| {
+        u.host_str().is_some_and(|h| {
+            h == "douyin.com" || h.ends_with(".douyin.com") || h == "iesdouyin.com" || h.ends_with(".iesdouyin.com")
+        }) && matches!(u.path().trim_matches('/').split('/').collect::<Vec<_>>().as_slice(),
+                ["note", key] | ["share", "note", key] if *key == id)
+    });
+    let kind = if note { "note" } else { "video" };
+    format!("https://www.douyin.com/{kind}/{id}")
+}
+
+fn normalize(row: Row) -> Result<Item> {
+    let info = row.item_info;
+    let id = id(&info.base_info.id)?;
+    let title = info
+        .base_info
+        .item_title
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or(info.base_info.desc.as_deref())
+        .unwrap_or("");
+    let author = row
+        .related_user_info
+        .as_ref()
+        .filter(|users| users.len() == 1)
+        .and_then(|users| users.values().next()?.base_info.as_ref()?.nickname.as_deref());
+    Ok(Item {
+        url: item_url(&id, info.share_info.as_ref().and_then(|s| s.url.as_deref())),
+        id,
+        title: platforms::title(title, "未命名作品"),
+        author: platforms::author(author),
+        available: true,
+        duration: None,
+    })
+}
+
+fn normalize_page(data: Value, before: Option<u64>) -> Result<(Vec<Item>, Option<u64>)> {
+    let page: Page = serde_json::from_value(data).map_err(|_| eyre!("抖音收藏返回的清单格式不完整。"))?;
+    if page.items.is_none() && page.item_ids.is_none() {
+        bail!("抖音未返回作品清单。")
+    }
+    let rows = page.items.unwrap_or_default();
+    let ids = page.item_ids.unwrap_or_default();
+    if rows.len() > PAGE_SIZE || ids.len() > PAGE_SIZE {
+        bail!("抖音收藏返回的条数超过分页上限。")
+    }
+    let mut output = Vec::new();
+    let mut detailed_ids = HashSet::new();
+    for row in rows {
+        let item = normalize(row)?;
+        if !detailed_ids.insert(item.id.clone()) {
+            bail!("抖音收藏含有重复的作品标识。")
+        }
+        output.push(item);
+    }
+    // The platform can expose an ID without returning the filtered work's details.
+    let mut listed_ids = HashSet::new();
+    for raw_id in ids {
+        let key = id(&raw_id)?;
+        if !listed_ids.insert(key.clone()) {
+            bail!("抖音收藏含有重复的作品标识。")
+        }
+        if !detailed_ids.contains(&key) {
+            output.push(Item {
+                url: item_url(&key, None),
+                id: key,
+                title: "暂不可查看的作品".into(),
+                author: None,
+                duration: None,
+                available: false,
+            });
+        }
+    }
+    if output.len() > PAGE_SIZE {
+        bail!("抖音收藏返回的条数超过分页上限。")
+    }
+    let cursor = if more(&page.has_more)? {
+        let next = page
+            .cursor
+            .as_ref()
+            .and_then(number)
+            .filter(|n| *n > 0 && *n <= i64::MAX as u64 && before.is_none_or(|last| *n < last))
+            .ok_or_else(|| eyre!("抖音收藏的翻页时间无效，请重新同步。"))?;
+        Some(next)
+    } else {
+        None
+    };
+    Ok((output, cursor))
 }
 
 pub(super) async fn items(app: &AppHandle, session: &Session, folder: &Folder) -> Result<Vec<Item>> {
     validate_folder(folder)?;
-    let http = Http::new(app, Platform::Douyin, session)?;
-    check_session(&http).await?;
-    let mut cursor = "0".to_string();
-    let mut cursors = HashSet::from([cursor.clone()]);
-    let mut ids = HashSet::new();
+    let _access = ACCESS.lock().await;
+    let cli = Cli::new(app)?;
+    read_collection(&cli, &session.account_key).await
+}
+
+pub(super) async fn read_collection(cli: &Cli, expected: &str) -> Result<Vec<Item>> {
+    cli.verify(expected).await?;
+    let count = PAGE_SIZE.to_string();
+    let mut before: Option<u64> = None;
+    let mut seen = HashSet::new();
     let mut all = Vec::new();
-    for _ in 0..MAX_ITEMS / PAGE_SIZE {
-        let (items, next) = page(&http, &cursor).await?;
-        for item in items {
-            if !ids.insert(item.id.clone()) {
-                bail!("抖音收藏在读取过程中发生变化，请重新同步")
+    for _ in 0..=MAX_ITEMS {
+        let mut args = vec!["user", "favorites", "--count", count.as_str()];
+        let timestamp = before.map(|n| n.to_string());
+        if let Some(ts) = timestamp.as_deref() {
+            args.extend(["--max-time", ts]);
+        }
+        let (rows, next) = normalize_page(cli.run(&args).await?, before)?;
+        for item in rows {
+            if !seen.insert(item.id.clone()) {
+                bail!("抖音收藏在翻页过程中发生变化，请重新同步。")
             }
             all.push(item);
         }
-        match next {
-            None => return Ok(all),
-            Some(next) if cursors.insert(next.clone()) => cursor = next,
-            _ => bail!("抖音收藏分页停止推进，请稍后重新同步"),
+        if all.len() > MAX_ITEMS {
+            bail!("抖音收藏超过 1000 条，已保留上次清单。")
         }
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        if next.is_none() {
+            cli.verify(expected).await?;
+            return Ok(all);
+        }
+        before = next;
     }
-    bail!("抖音收藏超过 1000 条，实验性接入暂不支持完整读取该收藏夹")
+    bail!("抖音收藏翻页次数超过上限，请稍后重试。")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
-    fn normalizes_videos_and_skips_image_posts_without_guessing_favorite_times() {
-        let page: Page = serde_json::from_str(r#"{"status_code":0,"has_more":1,"cursor":123,"aweme_list":[{"aweme_id":"1234567890123456789","desc":"演讲","duration":12345,"create_time":123,"author":{"nickname":"作者"},"video":{"play_addr":{"url_list":["http://localhost"]}}},{"aweme_id":"2345678901234567890","desc":"图片"}]}"#).unwrap();
-        let (items, next) = normalize(page).unwrap();
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].duration, Some(12.345));
-        assert_eq!(items[0].url, "https://www.douyin.com/video/1234567890123456789");
-        assert_eq!(next.as_deref(), Some("123"));
+    fn preserves_ids_and_microseconds_and_recognizes_note_links() {
+        let data = json!({
+            "HasMore": "1", "Cursor": "1770013021000234",
+            "Items": [{"ItemInfo": {
+                "BaseInfo":{"Id": 7634098765432109876_u64, "ItemTitle": "", "Desc":"文章"},
+                "ShareInfo":{"Url":"https://www.iesdouyin.com/share/note/7634098765432109876/?x=1"}
+            }, "RelatedUserInfo":{"abc":{"BaseInfo":{"Nickname":"作者"}}}}],
+            "ItemIds":["7634098765432109876","7634098765432109877"]
+        });
+        let (items, cursor) = normalize_page(data, None).unwrap();
+        assert_eq!(cursor, Some(1770013021000234));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].url, "https://www.douyin.com/note/7634098765432109876");
+        assert_eq!(items[0].title, "文章");
+        assert_eq!(items[0].author.as_deref(), Some("作者"));
+        assert!(!items[1].available);
     }
 
     #[test]
-    fn rejects_platform_challenges_and_missing_pages_instead_of_empty_success() {
-        assert!(authenticated(serde_json::from_str(r#"{"status_code":0,"user":{"uid":"12345"}}"#).unwrap()).is_ok());
-        assert!(authenticated(serde_json::from_str(r#"{"status_code":0,"user":{"uid":"0"}}"#).unwrap()).is_err());
-        assert!(authenticated(serde_json::from_str(r#"{"status_code":0}"#).unwrap()).is_err());
-        let challenged: Page = serde_json::from_str(r#"{"status_code":8,"has_more":false,"cursor":0,"aweme_list":[]}"#).unwrap();
-        assert!(normalize(challenged).is_err());
-        let missing: Page = serde_json::from_str(r#"{"status_code":0,"has_more":false,"cursor":0}"#).unwrap();
-        assert!(normalize(missing).is_err());
-        let stalled: Page = serde_json::from_str(r#"{"status_code":0,"has_more":true,"cursor":0,"aweme_list":[]}"#).unwrap();
-        assert!(normalize(stalled).is_err());
-        assert!(validate_folder(&folder()).is_ok());
+    fn filtered_empty_intermediate_page_continues_and_final_empty_page_finishes() {
+        assert_eq!(
+            normalize_page(json!({"Items":[],"HasMore":true,"Cursor":11}), Some(12))
+                .unwrap()
+                .1,
+            Some(11)
+        );
+        assert_eq!(normalize_page(json!({"Items":[],"HasMore":"false"}), None).unwrap().1, None);
+    }
+
+    #[test]
+    fn rejects_incomplete_pages_without_replacing_the_previous_snapshot() {
+        for page in [
+            json!({"Items":[]}),
+            json!({"HasMore":false}),
+            json!({"Items":[],"HasMore":true,"Cursor":12}),
+            json!({"Items":[],"HasMore":true,"Cursor":0}),
+            json!({"Items":[],"HasMore":true}),
+            json!({"ItemIds":[1,1],"HasMore":false}),
+            json!({"ItemIds":[1.5],"HasMore":false}),
+        ] {
+            assert!(normalize_page(page.clone(), Some(12)).is_err(), "{page}");
+        }
+        assert_eq!(
+            item_url("12", Some("https://example.com/note/12")),
+            "https://www.douyin.com/video/12"
+        );
     }
 }

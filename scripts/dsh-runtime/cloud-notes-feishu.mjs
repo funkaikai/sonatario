@@ -5,6 +5,7 @@ import { readFile, writeFile, rename } from 'node:fs/promises'
 export const CLOUD_NOTE_TOOLS = Object.freeze([
   'authen.v1.userInfo.get', 'wiki.v2.space.create', 'wiki.v2.space.list', 'wiki.v2.space.get',
   'wiki.v2.space.getNode', 'wiki.v2.spaceNode.create', 'wiki.v2.spaceNode.list',
+  'wiki.v2.spaceNode.delete', 'wiki.v2.task.getDeleteNode',
   'docx.v1.document.get', 'docx.v1.documentBlock.list',
   'docx.v1.documentBlockChildren.create', 'docx.v1.documentBlockChildren.batchDelete', 'docx.v1.documentBlock.batchUpdate',
   'docx.v1.media.upload',
@@ -90,7 +91,7 @@ function imageFingerprint(images) { return createHash('sha256').update(JSON.stri
 /** call(name, args) must return the checked API response.data, never an LLM summary. */
 export async function runFeishu(request, call, progress = () => {}) {
   if (!object(request) || typeof call !== 'function') fail('invalid_request')
-  const allowedOps = ['check', 'init', 'recoverSpace', 'create', 'recoverDoc', 'read', 'seed', 'write']
+  const allowedOps = ['check', 'init', 'recoverSpace', 'create', 'recoverDoc', 'read', 'seed', 'write', 'deleteDoc']
   if (!allowedOps.includes(request.op)) fail('invalid_operation')
   const knownSources = new Map()
   if (request.knownImages !== undefined) {
@@ -140,10 +141,16 @@ export async function runFeishu(request, call, progress = () => {}) {
     if (space.visibility !== 'private' || space.open_sharing !== 'closed') fail('space_not_private')
     return { spaceId: id(space.space_id), name: space.name, visibility: space.visibility }
   }
-  async function mapping() {
+  async function mapping(allowMissing = false) {
     const spaceId = id(request.spaceId), nodeToken = id(request.nodeToken), docToken = id(request.docToken)
     privateSpace(await getSpace(spaceId))
-    const { node } = await api('wiki.v2.space.getNode', { params: { token: nodeToken, obj_type: 'wiki' } })
+    let lookup
+    try { lookup = await api('wiki.v2.space.getNode', { params: { token: nodeToken, obj_type: 'wiki' } }) }
+    catch (error) {
+      if (allowMissing && error?.code === 'cloud_wiki_not_found') return null
+      throw error
+    }
+    const { node } = lookup
     if (!object(node) || node.space_id !== spaceId || node.node_token !== nodeToken || node.obj_token !== docToken
       || node.obj_type !== 'docx' || node.node_type !== 'origin' || node.parent_node_token) fail('target_mismatch')
     return node
@@ -209,6 +216,37 @@ export async function runFeishu(request, call, progress = () => {}) {
     if (snapshot.hash !== request.expectedHash || snapshot.revision !== request.expectedRevision) fail('remote_changed')
     if (snapshot.images.length && request.expectedImageHash !== snapshot.imageHash) fail('remote_changed')
   }
+  async function verifyDeletedDocument() {
+    // A missing Wiki node alone can also mean the underlying Docx was moved into Drive.
+    try { await document() }
+    catch (error) {
+      if (error?.code === 'cloud_doc_not_found') return { deleted: true }
+      throw error
+    }
+    fail('result_uncertain')
+  }
+  async function deleteDocument() {
+    id(request.expectedAccountId); operationId(request.operationId)
+    const spaceId = id(request.spaceId), nodeToken = id(request.nodeToken)
+    id(request.docToken)
+    const taskId = request.taskId === undefined ? undefined : id(request.taskId)
+    let receipt
+    if (taskId) {
+      receipt = await api('wiki.v2.task.getDeleteNode', { path: { task_id: taskId } })
+      if (receipt.scenario !== 'wiki_delete_node' || receipt.task_id !== taskId) fail('result_uncertain')
+    } else {
+      if (!await mapping(true)) return verifyDeletedDocument()
+      receipt = await api('wiki.v2.spaceNode.delete', { path: { space_id: spaceId, node_token: nodeToken } })
+      if (receipt.space_id !== spaceId || receipt.node_token !== nodeToken || receipt.obj_type !== 'wiki'
+        || receipt.include_children !== false) fail('result_uncertain')
+    }
+    if (receipt.failed === true) fail('cloud_delete_failed')
+    if (receipt.failed !== false) fail('result_uncertain')
+    if (receipt.ready === true && receipt.status === 'success') return verifyDeletedDocument()
+    if (receipt.ready === false && typeof receipt.status === 'string' && !['success', 'failure', 'failed'].includes(receipt.status))
+      return { deleted: false, taskId: id(receipt.task_id) }
+    fail('result_uncertain')
+  }
   async function updateTitle(value, raw, step) {
     if (raw.title === value) return
     await api('docx.v1.documentBlock.batchUpdate', { path: { document_id: request.docToken },
@@ -220,6 +258,7 @@ export async function runFeishu(request, call, progress = () => {}) {
   if (['read', 'seed', 'write'].includes(request.op)) progress({ phase: 'compare' })
   const account = await identity()
   if (request.op === 'check') return account
+  if (request.op === 'deleteDoc') return deleteDocument()
   if (request.op === 'init') {
     const name = title(request.name), marker = spaceMarker(request.operationId)
     const { space } = await api('wiki.v2.space.create', { data: { name, description: marker, open_sharing: 'closed' } })

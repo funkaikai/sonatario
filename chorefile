@@ -41,7 +41,7 @@ task server-build target=$TRIPLE {
     echo "built vibe-server-$1 from server/"
 }
 
-# Fetch the vibe-server and ffmpeg sidecars for this machine.
+# Prepare the sidecars for the requested target.
 task setup target=$TRIPLE {
     if $1 contains apple-darwin {
         uv run scripts/prepare_macos_media.py
@@ -67,6 +67,8 @@ task setup target=$TRIPLE {
     } else {
         fail "the server publishes no build for $1"
     }
+
+    uv run scripts/prepare_douyin_cli.py --target $1
 
     # $exe is the *host's* suffix, and $1 may name another platform, so the
     # suffix has to come from the target rather than from this machine.

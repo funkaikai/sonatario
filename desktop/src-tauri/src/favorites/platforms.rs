@@ -107,7 +107,7 @@ impl<'a> Http<'a> {
     pub async fn bytes(&self, method: Method, endpoint: Url, form: &[(&str, String)]) -> Result<Vec<u8>> {
         let (host, referer) = match self.platform {
             Platform::Bilibili => ("api.bilibili.com", "https://www.bilibili.com/"),
-            Platform::Douyin => ("www.douyin.com", "https://www.douyin.com/"),
+            Platform::Douyin => bail!("抖音收藏只通过官方 CLI 读取"),
             Platform::Youtube => ("www.youtube.com", "https://www.youtube.com/"),
         };
         if endpoint.scheme() != "https"

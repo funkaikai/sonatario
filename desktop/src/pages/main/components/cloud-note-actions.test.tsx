@@ -5,11 +5,12 @@ import type { CloudNoteStatus } from '~/lib/cloud-notes'
 import type { Job } from '../hooks/transcribe-queue-types'
 import { CloudNoteActions } from './cloud-note-actions'
 
-const mocks = vi.hoisted(() => ({ status: vi.fn(), sync: vi.fn(), open: vi.fn() }))
+const mocks = vi.hoisted(() => ({ status: vi.fn(), sync: vi.fn(), cancel: vi.fn(), open: vi.fn() }))
 vi.mock('~/lib/cloud-notes', () => ({
 	useCloudNotesSettings: () => ({ enabled: true, paused: false }),
 	useCloudNoteStatus: mocks.status,
 	requestCloudNoteSync: mocks.sync,
+	requestCloudNoteCancel: mocks.cancel,
 }))
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: mocks.open }))
 
@@ -54,6 +55,29 @@ describe('cloud note conflict resolution', () => {
 		fireEvent.click(screen.getByRole('button', { name: '查看进度' }))
 		expect(reveal.mock.calls[0][0].detail).toEqual({ jobId: job.id })
 		expect(mocks.sync).not.toHaveBeenCalled()
+	})
+
+	it('allows stopping an active upload only after confirmation naming the article', async () => {
+		mocks.status.mockReturnValue({ state: 'syncing', phase: 'images' })
+		render(<CloudNoteActions job={job} editing={false} />)
+		fireEvent.click(screen.getByRole('button', { name: '取消同步' }))
+		expect(screen.getByRole('dialog').textContent).toContain('《会议》')
+		fireEvent.click(screen.getByRole('button', { name: '返回' }))
+		expect(mocks.cancel).not.toHaveBeenCalled()
+		fireEvent.click(screen.getByRole('button', { name: '取消同步' }))
+		fireEvent.click(screen.getByRole('button', { name: '确认停止并删除' }))
+		await waitFor(() => expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith(job))
+	})
+
+	it('keeps normal sync unavailable until cloud removal finishes', () => {
+		mocks.status.mockReturnValue({ state: 'stopError', message: '等待核对' })
+		const view = render(<CloudNoteActions job={job} editing={false} />)
+		expect(screen.queryByRole('button', { name: '立即同步' })).toBeNull()
+		expect(screen.getByRole('button', { name: '处理云端删除' })).toBeTruthy()
+		mocks.status.mockReturnValue({ state: 'stopped' })
+		view.rerender(<CloudNoteActions job={job} editing={false} />)
+		expect(screen.getByRole('button', { name: '重新同步到飞书' })).toBeTruthy()
+		expect(screen.queryByRole('button', { name: '在飞书打开' })).toBeNull()
 	})
 
 	it('confirms the displayed versions, including an intentionally empty remote body', async () => {

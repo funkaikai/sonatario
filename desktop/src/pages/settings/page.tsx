@@ -5,7 +5,6 @@ import {
 	ArrowLeft,
 	ArrowUpRight,
 	Bot,
-	Bookmark,
 	Captions,
 	Cloud,
 	Cpu,
@@ -19,11 +18,13 @@ import {
 	Smartphone,
 	Sparkles,
 	Network,
-	UserRound,
 	Wrench,
 	X,
 } from 'lucide-react'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { siBilibili, siTiktok, siYoutube } from 'simple-icons'
+import { BrandGlyph } from '~/components/brand-glyph'
+import { FAVORITES_LABELS, FAVORITES_PLATFORMS, FAVORITES_SETTINGS_LABELS, type FavoritesPlatform } from '~/lib/favorites'
 import * as config from '~/lib/config'
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip'
 import { ModifyState } from '~/lib/types'
@@ -49,7 +50,6 @@ import { CloudNotesSection } from './sections/cloud-notes'
 import { CloudAsrProviderPage } from './sections/cloud-asr-provider-page'
 import { NetworkProxySection } from './sections/network-proxy'
 import { ContentSharingSection } from './sections/content-sharing'
-import { MediaAuthSection } from './sections/media-auth'
 import { FavoritesSection } from './sections/favorites'
 import { SubtitlesSection } from './sections/subtitles'
 import { CLOUD_PROVIDER_LABELS, isCloudProvider, type CloudProvider } from '~/lib/cloud-asr'
@@ -59,7 +59,7 @@ interface SettingsPageProps {
 	scrollTo?: string
 }
 
-type SectionId = 'favorites' | 'general' | 'transcription' | 'subtitles' | 'cloud-storage' | 'cloud-notes' | 'models' | 'ai' | 'tuning' | 'recording' | 'dictation' | 'phone' | 'media-auth' | 'content-sharing' | 'network-proxy' | 'privacy' | 'advanced'
+type SectionId = `favorites-${FavoritesPlatform}` | 'general' | 'transcription' | 'subtitles' | 'cloud-storage' | 'cloud-notes' | 'models' | 'ai' | 'tuning' | 'recording' | 'dictation' | 'phone' | 'content-sharing' | 'network-proxy' | 'privacy' | 'advanced'
 
 type Subpage = 'auto-export' | 'ai-summary' | 'ai-dictation' | 'whisper-options' | 'audio-processing' | 'phone-pairing' | 'developer-api' | `cloud-${CloudProvider}`
 
@@ -71,6 +71,13 @@ interface SettingsSection {
 
 /** Sidebar items, split into visually separated runs — no group headings. */
 type SettingsGroup = SettingsSection[]
+
+const favoritesMarks = { bilibili: siBilibili, youtube: siYoutube, douyin: siTiktok }
+const favoritesMenu: SettingsGroup = FAVORITES_PLATFORMS.map((platform) => ({
+	id: `favorites-${platform}`,
+	label: FAVORITES_SETTINGS_LABELS[platform],
+	icon: <BrandGlyph path={favoritesMarks[platform].path} title={FAVORITES_LABELS[platform]} className="h-4 w-4" />,
+}))
 
 export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps) {
 	const vm = viewModel()
@@ -92,11 +99,10 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 			{ id: 'dictation', label: m.navDictation(), icon: <Keyboard className="h-4 w-4" /> },
 			{ id: 'ai', label: m.aiSection(), icon: <Sparkles className="h-4 w-4" /> },
 			{ id: 'phone', label: m.phone(), icon: <Smartphone className="h-4 w-4" /> },
-			{ id: 'favorites', label: '收藏来源', icon: <Bookmark className="h-4 w-4" /> },
-			{ id: 'media-auth', label: 'B 站登录态', icon: <UserRound className="h-4 w-4" /> },
 			{ id: 'content-sharing', label: '内容转发', icon: <Share2 className="h-4 w-4" /> },
 			{ id: 'cloud-notes', label: '云笔记', icon: <Cloud className="h-4 w-4" /> },
 		],
+		favoritesMenu,
 		[
 			{ id: 'network-proxy', label: m.navNetworkProxy(), icon: <Network className="h-4 w-4" /> },
 			{ id: 'advanced', label: m.advanced(), icon: <Wrench className="h-4 w-4" /> },
@@ -118,8 +124,8 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 		'cloud-tencent': { section: 'transcription', title: CLOUD_PROVIDER_LABELS.tencent },
 		'cloud-iflytek': { section: 'transcription', title: CLOUD_PROVIDER_LABELS.iflytek },
 	}
-	const isSubpage = (value: string | undefined): value is Subpage => value !== undefined && value in subpages
-	const initialPage = scrollTo === 'api' ? 'developer-api' : scrollTo
+	const isSubpage = (value: string | undefined): value is Subpage => value !== undefined && Object.prototype.hasOwnProperty.call(subpages, value)
+	const initialPage = scrollTo === 'favorites' || scrollTo === 'media-auth' ? 'favorites-bilibili' : scrollTo === 'api' ? 'developer-api' : scrollTo
 	const [activeSection, setActiveSection] = useState<SectionId>(
 		isSubpage(initialPage) ? subpages[initialPage].section : sections.some((s) => s.id === initialPage) ? (initialPage as SectionId) : 'general',
 	)
@@ -162,6 +168,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 	}
 	const openPrompt = (task: AiTaskId) => openSubpage(task === 'summary' ? 'ai-summary' : 'ai-dictation')
 	const cloudProvider = subpage?.startsWith('cloud-') ? subpage.slice(6) : undefined
+	const favoritesPlatform = FAVORITES_PLATFORMS.find((platform) => activeSection === `favorites-${platform}`)
 
 	return (
 		<div className="flex min-h-screen items-center justify-center p-6">
@@ -189,7 +196,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 												? 'bg-primary/10 text-primary'
 												: 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
 										}`}>
-										<span className={activeSection === section.id ? 'text-primary' : 'text-muted-foreground'}>{section.icon}</span>
+										<span aria-hidden className={activeSection === section.id ? 'text-primary' : 'text-muted-foreground'}>{section.icon}</span>
 										<span className="truncate">{section.label}</span>
 									</button>
 								))}
@@ -279,8 +286,7 @@ export default function SettingsPage({ setVisible, scrollTo }: SettingsPageProps
 							)}
 
 							{!subpage && activeSection === 'network-proxy' && <NetworkProxySection />}
-							{!subpage && activeSection === 'favorites' && <FavoritesSection onManageBilibiliLogin={() => goTo('media-auth')} />}
-							{!subpage && activeSection === 'media-auth' && <MediaAuthSection />}
+							{!subpage && favoritesPlatform && <FavoritesSection key={favoritesPlatform} platform={favoritesPlatform} />}
 							{!subpage && activeSection === 'content-sharing' && <ContentSharingSection />}
 							{!subpage && activeSection === 'cloud-notes' && <CloudNotesSection />}
 

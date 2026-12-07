@@ -20,6 +20,7 @@ export interface CloudSnapshot extends CloudDocument {
 export interface CloudSpace { spaceId: string; name: string; visibility: string }
 
 export interface Link {
+	stop?: { state: 'requested' | 'stopped'; taskId?: string }
 	path?: string
 	lastConfirmedAt?: number
 	operationId: string

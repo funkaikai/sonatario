@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Bookmark, RefreshCw, Settings } from 'lucide-react'
+import { Bookmark, ChevronDown, RefreshCw, Settings } from 'lucide-react'
 import { Button } from '~/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { openSettingsSection } from '~/lib/app'
-import { FAVORITES_LABELS, FAVORITES_LIMIT, favoritesError, uniqueFavorites, type FavoriteItem, type FavoriteSelection, type FavoriteSource } from '~/lib/favorites'
+import { FAVORITES_LABELS, FAVORITES_LIMIT, FAVORITES_PLATFORMS, FAVORITES_SETTINGS_LABELS, favoritesError, uniqueFavorites, type FavoriteItem, type FavoriteSelection, type FavoriteSource, type FavoritesPlatform } from '~/lib/favorites'
 import { supportsMediaUrlTranscription } from '~/lib/media-input'
 import { canTranscribe } from '~/lib/transcription-source'
 import { useFavorites } from '~/providers/favorites'
@@ -21,8 +22,9 @@ export default function FavoritesDialog() {
 	const [sending, setSending] = useState(false)
 	if (!favorites) return null
 	const sources = favorites.catalog.sources.filter((source) => source.enabled)
+	const selectedSource = sources.find((source) => source.id === sourceId)
 	const entries = sources.flatMap((source) => source.items.map((item) => ({ source, item })))
-	const rows = entries.filter(({ source, item }) => (sourceId === 'all' || source.id === sourceId)
+	const rows = entries.filter(({ source, item }) => (!selectedSource || source.id === selectedSource.id)
 		&& (filter === 'all' || (filter === 'new' ? item.isNew && item.state === 'pending' : item.state === filter)))
 	const chosen = uniqueFavorites(entries.filter(({ source, item }) => selected.has(key(source, item)) && !favorites.isActive({ sourceId: source.id, itemId: item.id })))
 	const transcribable = chosen.filter(({ source }) => supportsMediaUrlTranscription(source.platform))
@@ -52,22 +54,36 @@ export default function FavoritesDialog() {
 		catch (cause) { favorites!.setError(favoritesError(cause)) }
 		finally { setSending(false) }
 	}
-	function settings() { favorites!.setOpen(false); openSettingsSection('favorites') }
+	function openPlatformSettings(platform: FavoritesPlatform) {
+		favorites!.setOpen(false)
+		openSettingsSection(`favorites-${platform}`)
+	}
 	return <Dialog open={favorites.open} onOpenChange={favorites.setOpen}>
 		<DialogContent className="flex max-h-[85vh] max-w-3xl flex-col overflow-hidden">
 			<DialogHeader><DialogTitle className="flex items-center gap-2"><Bookmark className="h-5 w-5" />我的收藏</DialogTitle><DialogDescription>查看收藏夹中的视频，勾选后批量转录。每批最多 20 条，文稿按收藏夹分组。</DialogDescription></DialogHeader>
 			<div className="flex flex-wrap items-center gap-2">
-				<select aria-label="收藏来源" className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm" value={sourceId} onChange={(event) => { setSourceId(event.target.value); setVisibleCount(100) }}>
+				<select aria-label="收藏来源" className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm" value={selectedSource?.id ?? 'all'} onChange={(event) => { setSourceId(event.target.value); setVisibleCount(100) }}>
 					<option value="all">全部收藏来源</option>{sources.map((source) => <option key={source.id} value={source.id}>{FAVORITES_LABELS[source.platform]} · {source.folder.title}</option>)}
 				</select>
-				<Button size="sm" variant="outline" disabled={busy || !sources.length} onClick={() => void favorites.sync(sourceId === 'all' ? undefined : sourceId)}><RefreshCw className={`me-1.5 h-3.5 w-3.5 ${favorites.syncing ? 'animate-spin' : ''}`} />{favorites.syncing ? '同步中' : '同步收藏'}</Button>
-				<Button size="sm" variant="ghost" onClick={settings}><Settings className="me-1.5 h-3.5 w-3.5" />收藏来源</Button>
+				<Button size="sm" variant="outline" disabled={busy || !sources.length} onClick={() => void favorites.sync(selectedSource?.id)}><RefreshCw className={`me-1.5 h-3.5 w-3.5 ${favorites.syncing ? 'animate-spin' : ''}`} />{favorites.syncing ? '同步中' : '同步收藏'}</Button>
+				{selectedSource ? <Button size="sm" variant="ghost" onClick={() => openPlatformSettings(selectedSource.platform)}>
+					<Settings className="me-1.5 h-3.5 w-3.5" />{FAVORITES_SETTINGS_LABELS[selectedSource.platform]}设置
+				</Button> : sources.length > 0 && <DropdownMenu>
+					<DropdownMenuTrigger asChild><Button size="sm" variant="ghost"><Settings className="me-1.5 h-3.5 w-3.5" />收藏设置<ChevronDown className="ms-1 h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
+					<DropdownMenuContent align="end">{FAVORITES_PLATFORMS.map((platform) =>
+						<DropdownMenuItem key={platform} onSelect={() => openPlatformSettings(platform)}>{FAVORITES_SETTINGS_LABELS[platform]}</DropdownMenuItem>
+					)}</DropdownMenuContent>
+				</DropdownMenu>}
 			</div>
 			<div className="flex flex-wrap items-center gap-1">{[['pending', '待转录'], ['new', '新增'], ['all', '全部'], ['done', '已转录'], ['ignored', '已忽略']].map(([value, label]) => <Button key={value} size="sm" variant={filter === value ? 'secondary' : 'ghost'} className="h-7 rounded-full text-xs" onClick={() => { setFilter(value); setVisibleCount(100) }}>{label}</Button>)}<span className="ms-auto text-xs text-muted-foreground">{rows.length} 条</span></div>
 			{sources.filter((source) => source.error).map((source) => <p key={source.id} role="alert" className="text-xs text-destructive">{FAVORITES_LABELS[source.platform]} · {source.folder.title}：{source.error}（保留上次清单）</p>)}
 			{favorites.error && <p role="alert" className="text-xs text-destructive">{favorites.error}</p>}
 			<div className="min-h-32 flex-1 overflow-y-auto rounded-xl border">
-				{!sources.length ? <div className="space-y-3 px-5 py-10 text-center"><p className="text-sm text-muted-foreground">还没有配置收藏来源</p><Button size="sm" onClick={settings}>连接账号，选择收藏夹</Button></div>
+				{!sources.length ? <div className="space-y-3 px-5 py-10 text-center"><p className="text-sm text-muted-foreground">选择平台，连接你的收藏账号</p>
+					<div className="flex flex-wrap justify-center gap-2">{FAVORITES_PLATFORMS.map((platform) =>
+						<Button key={platform} size="sm" variant="outline" onClick={() => openPlatformSettings(platform)}>{FAVORITES_SETTINGS_LABELS[platform]}</Button>
+					)}</div>
+				</div>
 					: !rows.length ? <p className="px-5 py-10 text-center text-sm text-muted-foreground">{sources.some((source) => !source.syncedAt) ? '点击“同步收藏”建立第一份清单。' : '当前筛选下没有视频。'}</p>
 						: rows.slice(0, visibleCount).map((entry) => <label key={key(entry.source, entry.item)} className="flex cursor-pointer items-start gap-3 border-b px-4 py-3 last:border-0 hover:bg-muted/30">
 							<input type="checkbox" className="mt-1" checked={selected.has(key(entry.source, entry.item))} disabled={busy || !entry.item.available || entry.item.state === 'done' || favorites.isActive({ sourceId: entry.source.id, itemId: entry.item.id }) || !selected.has(key(entry.source, entry.item)) && selected.size >= FAVORITES_LIMIT} onChange={(event) => toggle(entry, event.target.checked)} />

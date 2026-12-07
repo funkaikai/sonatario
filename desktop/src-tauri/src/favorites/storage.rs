@@ -136,6 +136,12 @@ pub(super) fn remove_auth(app: &AppHandle, name: &str) -> Result<()> {
     remove_at(&path(app, "favorites-auth", name)?)
 }
 
+pub(super) fn private_cli_directory(app: &AppHandle, name: &str) -> Result<PathBuf> {
+    let dir = path(app, "favorites-auth/douyin-cli", name)?;
+    directory(&dir, true)?;
+    dir.canonicalize().map_err(|_| unavailable())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

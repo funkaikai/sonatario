@@ -2,7 +2,7 @@
 import { webcrypto } from 'node:crypto'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getCloudNotesSettings, requestCloudNotesEnable, requestCloudNoteSync, setCloudNoteStatus, useCloudNoteStatus, type CloudNotesSettings } from '~/lib/cloud-notes'
+import { getCloudNotesSettings, requestCloudNotesEnable, requestCloudNoteSync, requestCloudNoteCancel, setCloudNoteStatus, useCloudNoteStatus, type CloudNotesSettings } from '~/lib/cloud-notes'
 import { snapshotBaseline, type CloudNotesJournal, type CloudSnapshot } from '~/lib/cloud-notes-state'
 import { createNote } from '~/lib/notes'
 import { readingSource, READING_SKILL_VERSION } from '~/lib/ai/reading-draft'
@@ -77,12 +77,30 @@ function fixture({ enabled = false, paused = false, linked = false, createReplyL
 	let remote: CloudSnapshot | undefined
 	let createdWith: unknown
 	let checkGate: Promise<void> | undefined
-	mocks.invoke.mockImplementation(async (command: string, args?: { request: Request; contents: string }) => {
+	mocks.invoke.mockImplementation(async (command: string, args?: { request: Request; contents: string; projectId: string; connectionId: string }) => {
 		switch (command) {
 			case 'cloud_notes_get_settings': return { ...settings }
 			case 'cloud_notes_set_space': settings = bound; return { ...settings }
 			case 'cloud_notes_read_state': return JSON.stringify(journal)
-			case 'cloud_notes_write_state': journal = JSON.parse(args!.contents); return undefined
+			case 'cloud_notes_begin_stop': {
+				journal.connectionId ??= args!.connectionId
+				const link = journal.links[args!.projectId] ??= { operationId: crypto.randomUUID() }
+				link.stop ??= { state: 'requested' }
+				return undefined
+			}
+			case 'cloud_notes_clear_stop': {
+				expect(journal.links[args!.projectId]?.stop?.state).toBe('stopped')
+				delete journal.links[args!.projectId]
+				return undefined
+			}
+			case 'cloud_notes_write_state': {
+				const next: CloudNotesJournal = JSON.parse(args!.contents)
+				for (const [id, link] of Object.entries(journal.links)) {
+					if (link.stop && next.links[id] && !next.links[id].stop) next.links[id].stop = link.stop
+				}
+				journal = next
+				return undefined
+			}
 			case 'load_illustrated_note': return illustrated
 			case 'cloud_notes_execute': {
 				const request = args!.request
@@ -105,6 +123,7 @@ function fixture({ enabled = false, paused = false, linked = false, createReplyL
 						return remote
 					}
 					case 'read': return remote
+					case 'deleteDoc': return { deleted: true }
 					case 'write': {
 						remote = { ...remote!, title: String(request.title), body: String(request.body), revision: remote!.revision + 1 }
 						return remote
@@ -151,6 +170,93 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('cloud note synchronization', () => {
+	it('stops an unpublished article without calling Feishu, blocks automatic re-creation across restarts and permits explicit resync', async () => {
+		const value = fixture({ enabled: true, hasReading: true })
+		const before = await start(value)
+		await act(() => requestCloudNoteCancel(value.job))
+		expect(value.requests).toEqual([])
+		expect(value.journal.links[PROJECT_ID].stop?.state).toBe('stopped')
+		expect(before.result.current?.message).toBe('已取消排队，未创建飞书文档。')
+		before.unmount()
+		setCloudNoteStatus(PROJECT_ID, undefined)
+		const view = await start(value)
+		await waitFor(() => expect(view.result.current?.state).toBe('stopped'))
+		value.editLocal('Changed after stopping')
+		view.rerender()
+		await act(async () => { window.dispatchEvent(new Event('focus')) })
+		expect(value.requests).toEqual([])
+		await act(() => requestCloudNoteSync(value.job))
+		await waitFor(() => expect(view.result.current?.state).toBe('synced'))
+		expect(value.requests.map((request) => request.op)).toEqual(['create', 'seed'])
+	})
+
+	it('retains the delete task when Feishu is still processing and queries it on explicit retry', async () => {
+		const value = fixture({ enabled: true, linked: true, paused: true })
+		await value.link(snapshot('Workshop', body))
+		const view = await start(value)
+		await waitFor(() => expect(view.result.current?.state).toBe('synced'))
+		const invoke = mocks.invoke.getMockImplementation()!
+		let finished = false
+		const deletions: Request[] = []
+		mocks.invoke.mockImplementation(async (command, args) => {
+			if (args?.request?.op === 'deleteDoc') {
+				deletions.push(args.request)
+				return finished ? { deleted: true } : { deleted: false, taskId: 'task-1' }
+			}
+			return invoke(command, args)
+		})
+		await act(async () => { await expect(requestCloudNoteCancel(value.job)).rejects.toThrow('尚未确认') })
+		expect(view.result.current?.state).toBe('stopError')
+		expect(value.journal.links[PROJECT_ID].stop).toEqual({ state: 'requested', taskId: 'task-1' })
+		expect(deletions.map(({ taskId }) => taskId)).toEqual([undefined, 'task-1'])
+		finished = true
+		await act(() => requestCloudNoteCancel(value.job))
+		expect(deletions[2]).toMatchObject({ ...document, operationId: 'existing-link', taskId: 'task-1' })
+		expect(value.journal.links[PROJECT_ID]).toEqual({ operationId: 'existing-link', stop: { state: 'stopped' }, path: PROJECT_PATH })
+		expect(view.result.current?.state).toBe('stopped')
+		expect(view.result.current?.url).toBeUndefined()
+		expect(view.result.current?.message).toBe('飞书文档已删除，本地文稿已保留。')
+		expect(view.result.current?.lastConfirmedAt).toBeUndefined()
+	})
+
+	it('does not delete when creation is uncertain or the project identity is duplicated', async () => {
+		const value = fixture({ enabled: true, linked: true, paused: true })
+		await value.link(snapshot('Workshop', body))
+		const link = value.journal.links[PROJECT_ID]
+		delete link.document
+		delete link.baseline
+		const view = await start(value)
+		await act(async () => { await expect(requestCloudNoteCancel(value.job)).rejects.toThrow('不明确') })
+		expect(value.requests.map((request) => request.op)).toEqual(['recoverDoc'])
+		expect(view.result.current?.state).toBe('stopError')
+		mocks.list.mockResolvedValue([{ path: PROJECT_PATH }, { path: '/duplicate-file' }])
+		mocks.read.mockResolvedValue({ cloudNoteId: PROJECT_ID })
+		await act(async () => { await expect(requestCloudNoteCancel(value.job)).rejects.toThrow('多个本机项目') })
+		expect(value.requests.map((request) => request.op)).toEqual(['recoverDoc'])
+	})
+
+	it('finishes capturing an in-flight create and deletes that document before it can be seeded', async () => {
+		const value = fixture({ enabled: true, hasReading: true })
+		const view = await start(value)
+		const gate = deferred<void>()
+		const invoke = mocks.invoke.getMockImplementation()!
+		let creating = false
+		mocks.invoke.mockImplementation(async (command, args) => {
+			if (args?.request?.op === 'create') { creating = true; await gate.promise }
+			return invoke(command, args)
+		})
+		await act(() => requestCloudNoteSync(value.job))
+		await waitFor(() => expect(creating).toBe(true))
+		let stopped!: Promise<void>
+		await act(async () => { stopped = requestCloudNoteCancel(value.job) })
+		await waitFor(() => expect(value.journal.links[PROJECT_ID].stop?.state).toBe('requested'))
+		expect(view.result.current?.state).toBe('stopping')
+		await act(async () => { gate.resolve(); await stopped })
+		expect(value.requests.map(({ op }) => op)).toEqual(['create', 'deleteDoc'])
+		expect(value.requests[1]).toMatchObject(document)
+		expect(view.result.current?.state).toBe('stopped')
+	})
+
 	it('restores a paused Wiki link with its last confirmed version and picture count', async () => {
 		const value = fixture({ enabled: true, paused: true, linked: true })
 		await value.link({ ...snapshot('Workshop', body), images: [{ afterLine: 1, blockId: 'b', token: 't' }] })

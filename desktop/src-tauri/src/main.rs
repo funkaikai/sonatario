@@ -162,6 +162,8 @@ async fn main() -> Result<()> {
             agents::cloud_notes::cloud_notes_set_paused,
             agents::cloud_notes::cloud_notes_read_state,
             agents::cloud_notes::cloud_notes_write_state,
+            agents::cloud_notes::cloud_notes_begin_stop,
+            agents::cloud_notes::cloud_notes_clear_stop,
             cmd::download::download_file,
             cmd::handoff_cmd::handoff_status,
             cmd::handoff_cmd::handoff_set_page_url,

@@ -17,7 +17,7 @@ chore setup
 pnpm --dir desktop install --frozen-lockfile
 ```
 
-`chore setup` 准备平台所需的 sidecar。在 macOS 上还会准备固定版本的媒体下载工具、DeepSeek Harness 和本地 Qwen 引擎。目前 `vibe-server` 的预编译产物仍来自上游固定版本，版本由 `.server-version` 指定；这是实际引擎依赖，不是 Sonatario 的应用更新源。
+`chore setup` 准备平台所需的运行组件。构建脚本按目标架构下载固定版本的抖音官方 CLI 归档，核对 SHA-256，提取可执行文件并按原始字节嵌入桌面应用。已有官方归档时，可运行 `uv run scripts/prepare_douyin_cli.py --target <target-triple> --archive <官方发行包>` 离线准备该组件。在 macOS 上还会准备固定版本的媒体下载工具、DeepSeek Harness 和本地 Qwen 引擎。目前 `vibe-server` 的预编译产物仍来自上游固定版本，版本由 `.server-version` 指定。
 
 ```sh
 chore dev       # 准备 sidecar 后启动桌面开发模式

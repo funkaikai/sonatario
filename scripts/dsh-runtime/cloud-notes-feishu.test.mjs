@@ -8,6 +8,67 @@ import { runFeishu, CLOUD_NOTE_TOOLS, cloudNoteHash } from './cloud-notes-feishu
 const operationId = 'op_0123456789abcdef'
 const target = { spaceId: 'space_1', nodeToken: 'node_1', docToken: 'doc_1', operationId,
   expectedAccountId: 'user_1', expectedTenantId: 'tenant_1' }
+const deleteReceipt = { space_id: target.spaceId, node_token: target.nodeToken, obj_type: 'wiki',
+  include_children: false, ready: true, failed: false, status: 'success' }
+function remoteError(code) { throw Object.assign(new Error(code), { code }) }
+function deletion(overrides = {}, request = {}) {
+  const base = fixture(), calls = []
+  const endpoints = {
+    'wiki.v2.spaceNode.delete': () => deleteReceipt,
+    'docx.v1.document.get': () => remoteError('cloud_doc_not_found'),
+    ...overrides,
+  }
+  const result = runFeishu({ ...target, op: 'deleteDoc', ...request }, (name, args) => {
+    calls.push(name)
+    return name in endpoints ? endpoints[name](args) : base.call(name, args)
+  })
+  return { calls, result }
+}
+test('removes only the bound original node and confirms that its backing Docx was removed', async () => {
+  const { calls, result } = deletion({ 'wiki.v2.spaceNode.delete': (args) => {
+    assert.deepEqual(args, { useUAT: true, path: { space_id: target.spaceId, node_token: target.nodeToken } })
+    return deleteReceipt
+  } })
+  assert.deepEqual(await result, { deleted: true })
+  assert.deepEqual(calls, ['authen.v1.userInfo.get', 'wiki.v2.space.get', 'wiki.v2.space.getNode',
+    'wiki.v2.spaceNode.delete', 'docx.v1.document.get'])
+  for (const node of [{ obj_token: 'unrelated' }, { node_type: 'shortcut' }, { space_id: 'foreign' }]) {
+    const rejected = deletion({ 'wiki.v2.space.getNode': () => ({ node: { space_id: target.spaceId,
+      node_token: target.nodeToken, obj_token: target.docToken, node_type: 'origin', obj_type: 'docx', ...node } }) })
+    await assert.rejects(rejected.result, { code: 'target_mismatch' })
+    assert.ok(!rejected.calls.includes('wiki.v2.spaceNode.delete'))
+  }
+  const other = deletion({}, { expectedAccountId: 'other' })
+  await assert.rejects(other.result, { code: 'identity_changed' })
+  assert.deepEqual(other.calls, ['authen.v1.userInfo.get'])
+})
+test('recovers lost deletion replies only when both remote identities are gone', async () => {
+  const missing = { 'wiki.v2.space.getNode': () => remoteError('cloud_wiki_not_found') }
+  const recovered = deletion(missing)
+  assert.deepEqual(await recovered.result, { deleted: true })
+  assert.ok(!recovered.calls.includes('wiki.v2.spaceNode.delete'))
+  const stillReadable = () => ({ document: { document_id: target.docToken, title: 'Moved document', revision_id: 1 } })
+  await assert.rejects(deletion({ ...missing, 'docx.v1.document.get': stillReadable }).result, { code: 'result_uncertain' })
+  await assert.rejects(deletion({ 'docx.v1.document.get': stillReadable }).result, { code: 'result_uncertain' })
+  await assert.rejects(deletion({ ...missing, 'docx.v1.document.get': () => remoteError('cloud_permission_denied') }).result,
+    { code: 'cloud_permission_denied' })
+  const gated = deletion({ 'wiki.v2.space.getNode': () => remoteError('cloud_permission_denied') })
+  await assert.rejects(gated.result, { code: 'cloud_permission_denied' })
+  assert.ok(!gated.calls.includes('wiki.v2.spaceNode.delete'))
+})
+test('resumes a verified delete task without submitting a second deletion', async () => {
+  const pending = { ...deleteReceipt, task_id: 'task-7', ready: false, status: 'processing' }
+  assert.deepEqual(await deletion({ 'wiki.v2.spaceNode.delete': () => pending }).result, { deleted: false, taskId: 'task-7' })
+  const reply = { scenario: 'wiki_delete_node', task_id: 'task-7', ready: true, failed: false, status: 'success' }
+  const poll = (receipt) => deletion({ 'wiki.v2.task.getDeleteNode': () => receipt }, { taskId: 'task-7' })
+  const resumed = poll(reply)
+  assert.deepEqual(await resumed.result, { deleted: true })
+  assert.deepEqual(resumed.calls, ['authen.v1.userInfo.get', 'wiki.v2.task.getDeleteNode', 'docx.v1.document.get'])
+  await assert.rejects(poll({ ...reply, task_id: 'other' }).result, { code: 'result_uncertain' })
+  await assert.rejects(poll({ ...reply, failed: true, ready: false, status: 'failure' }).result, { code: 'cloud_delete_failed' })
+  await assert.rejects(deletion({ 'wiki.v2.spaceNode.delete': () => ({ ...deleteReceipt, include_children: true }) }).result, { code: 'result_uncertain' })
+  await assert.rejects(deletion({ 'wiki.v2.spaceNode.delete': () => remoteError('cloud_delete_approval_required') }).result, { code: 'cloud_delete_approval_required' })
+})
 function block(content, block_type = 2, block_id) {
   return { block_type, block_id, parent_id: 'doc_1', [block_type === 4 ? 'heading2' : 'text']: { elements: [{ text_run: { content } }] } }
 }

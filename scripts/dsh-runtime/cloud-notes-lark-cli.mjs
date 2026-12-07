@@ -105,6 +105,13 @@ export function buildLarkCommand(name, args) {
     case 'wiki.v2.spaceNode.list':
       expect(['space_id'], ['page_size', 'page_token']); page(params)
       argv = ['wiki', 'nodes', 'list', `--space-id=${path.space_id}`, ...pagingFlags()]; break
+    case 'wiki.v2.spaceNode.delete':
+      expect(['space_id', 'node_token'])
+      argv = ['wiki', '+node-delete', `--space-id=${path.space_id}`, `--node-token=${path.node_token}`,
+        '--obj-type', 'wiki', '--include-children=false', '--yes']; break
+    case 'wiki.v2.task.getDeleteNode':
+      expect(['task_id'])
+      argv = ['drive', '+task_result', '--scenario', 'wiki_delete_node', `--task-id=${path.task_id}`]; break
     case 'docx.v1.document.get':
       expect(['document_id']); raw('GET', ''); break
     case 'docx.v1.documentBlock.list':
@@ -182,9 +189,12 @@ function validateTransport(value) {
 function errorCode(value, fallback = 'cloud_remote_error') {
   if (!record(value) || !record(value.error)) return fallback
   const { type, subtype, code } = value.error
+  if (code === 131011) return 'cloud_delete_approval_required'
   if (type === 'confirmation' || subtype === 'confirmation_required') return 'cloud_confirmation_required'
   if (type === 'authentication' || ['not_logged_in', 'token_expired', 'invalid_token', 'auth_required'].includes(subtype) || code === 99991668) return 'cloud_auth_required'
-  if (type === 'authorization' || subtype === 'missing_scope' || code === 99991679) return 'cloud_permission_denied'
+  if (type === 'authorization' || subtype === 'missing_scope' || [99991679, 131006, 1770032].includes(code)) return 'cloud_permission_denied'
+  if (code === 131005) return 'cloud_wiki_not_found'
+  if (code === 1770002 || code === 1770003) return 'cloud_doc_not_found'
   return fallback
 }
 function json(bytes) {
@@ -194,7 +204,10 @@ function json(bytes) {
 export function normalizeLarkResult(stdout, stderr, exitCode) {
   if (exitCode !== 0) {
     let value
-    try { value = json(stderr) } catch { /* Never forward CLI diagnostics or credentials. */ }
+    // Shortcuts may print progress lines before their structured error on stderr.
+    const errorText = Buffer.from(stderr).toString('utf8')
+    const start = errorText.search(/^\s*\{/mu)
+    try { if (start >= 0) value = JSON.parse(errorText.slice(start)) } catch { /* Never forward CLI diagnostics. */ }
     throw failure(errorCode(value, 'cloud_tool_failed'))
   }
   const value = json(stdout)
@@ -203,14 +216,14 @@ export function normalizeLarkResult(stdout, stderr, exitCode) {
   return value.data
 }
 
-function execute(config, command, signal) {
+function execute(config, command, signal, timeoutMs) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(failure('cloud_timeout')); return }
     let child, problem, stdoutSize = 0, stderrSize = 0
     const stdout = [], stderr = []
     const stop = (code) => { problem ??= code; child?.kill('SIGKILL') }
     const abort = () => stop('cloud_timeout')
-    const timer = setTimeout(abort, 30000)
+    const timer = setTimeout(abort, timeoutMs)
     const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort) }
     try { child = spawn(config.command, command.argv, { shell: false, env: config.env, stdio: ['pipe', 'pipe', 'pipe'] }) }
     catch { cleanup(); reject(failure('cloud_connection_failed')); return }
@@ -258,7 +271,7 @@ export async function withLarkCli(transport, allowedTools, operation) {
         try {
           const command = buildLarkCommand(name, args)
           await validateImage(command)
-          return { ok: true, data: await execute(config, command, exec.signal) }
+          return { ok: true, data: await execute(config, command, exec.signal, commandTimeout(name)) }
         }
         catch (error) { return { ok: false, code: /^cloud_[a-z_]+$/u.test(error?.code ?? '') ? error.code : 'cloud_tool_failed' } }
       },
@@ -268,7 +281,7 @@ export async function withLarkCli(transport, allowedTools, operation) {
       buildLarkCommand(name, args)
       const snapshot = structuredClone(args), callId = randomUUID(), controller = new AbortController()
       expected = { name, callId, args: structuredClone(snapshot) }
-      const timer = setTimeout(() => controller.abort(), 35000)
+      const timer = setTimeout(() => controller.abort(), commandTimeout(name) + 5000)
       try {
         const result = await ctx.tools.execute({ name, arguments: snapshot, callId, signal: controller.signal })
         if (result.isError) throw failure(controller.signal.aborted ? 'cloud_timeout' : 'cloud_tool_failed')
@@ -278,3 +291,6 @@ export async function withLarkCli(transport, allowedTools, operation) {
     })
   } finally { await ctx.fiber.dispose() }
 }
+
+// +node-delete can poll 30 times at two-second intervals before returning its task ID.
+function commandTimeout(name) { return name === 'wiki.v2.spaceNode.delete' ? 90000 : 30000 }

@@ -43,7 +43,7 @@ impl Error {
     pub fn message(self) -> &'static str {
         match self {
             Self::Storage => "无法读取或保存本机收藏清单，请重试；已有转录不受影响。",
-            Self::Auth => "请先在设置 → 收藏来源中连接本人账号。",
+            Self::Auth => "请在设置中打开对应平台的收藏菜单，连接本人账号。",
             Self::ChangedAccount => "账号已退出或切换，本次结果未保存，请重新同步。",
             Self::Selection => "收藏范围无效或已变化；最多启用 20 个来源，请刷新后重新选择。",
             Self::Source => "收藏来源不存在或不属于当前账号，请刷新清单。",
@@ -92,7 +92,14 @@ fn valid_item(platform: Platform, item: &Item) -> bool {
                 && url.path() == "/watch"
                 && url.query_pairs().any(|(key, value)| key == "v" && !value.is_empty())
         }
-        Platform::Douyin => matches!(url.host_str(), Some("www.douyin.com" | "douyin.com")) && url.path().starts_with("/video/"),
+        Platform::Douyin => {
+            let id = url
+                .path()
+                .strip_prefix("/video/")
+                .or_else(|| url.path().strip_prefix("/note/"));
+            matches!(url.host_str(), Some("www.douyin.com" | "douyin.com"))
+                && id.is_some_and(|id| id == item.id && platforms::numeric_id(id))
+        }
     }
 }
 
@@ -255,12 +262,15 @@ fn select(catalog: &mut Catalog, platform: Platform, account: &str, folders: Vec
     Ok(())
 }
 
-pub async fn select_sources(app: &AppHandle, platform: Platform, folder_ids: Vec<String>) -> Result<Catalog> {
+pub async fn select_sources(app: &AppHandle, platform: Platform, folder_ids: Vec<String>, expected_account_key: Option<&str>) -> Result<Catalog> {
     if folder_ids.len() > MAX_SELECTED || folder_ids.iter().any(|id| !bounded(id, 256)) {
         return Err(Error::Selection);
     }
     let _sync = SYNC_LOCK.lock().await;
     let session = auth::session(app, platform).map_err(|_| Error::Auth)?;
+    if expected_account_key.is_some_and(|expected| expected != session.account_key) {
+        return Err(Error::ChangedAccount);
+    }
     let folders = platforms::folders(app, platform, &session).await.map_err(|_| Error::Sync)?;
     if folders.len() > MAX_ITEMS
         || folders.iter().any(|folder| {
@@ -326,9 +336,13 @@ pub async fn sync(app: &AppHandle, source_id: Option<String>) -> Result<Catalog>
         if session.account_key != source.account_key {
             return Err(Error::ChangedAccount);
         }
-        let result = platforms::items(app, source.platform, &session, &source.folder)
-            .await
-            .map_err(|_| ());
+        let result = platforms::items(app, source.platform, &session, &source.folder).await;
+        // Only the CLI adapter exposes sanitized, actionable errors. Keep other adapters' private details native.
+        let reason = if source.platform == Platform::Douyin {
+            result.as_ref().err().map(|error| error.to_string())
+        } else {
+            None
+        };
         let _guard = FILE_LOCK.lock().map_err(|_| Error::Storage)?;
         verify_account(app, source.platform, &source.account_key)?;
         let mut catalog = read(app)?;
@@ -338,7 +352,10 @@ pub async fn sync(app: &AppHandle, source_id: Option<String>) -> Result<Catalog>
             .iter_mut()
             .find(|current| current.id == source.id && current.enabled)
         {
-            apply_sync(current, result, chrono::Utc::now().to_rfc3339())?;
+            apply_sync(current, result.map_err(|_| ()), chrono::Utc::now().to_rfc3339())?;
+            if let Some(reason) = reason {
+                current.error = Some(reason);
+            }
             write(app, &catalog)?;
         }
     }

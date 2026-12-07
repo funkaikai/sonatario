@@ -36,7 +36,7 @@ export interface CloudNoteActivity {
 }
 
 export interface CloudNoteStatus extends CloudNoteActivity {
-	state: 'queued' | 'pending' | 'syncing' | 'synced' | 'attention' | 'error'
+	state: 'queued' | 'pending' | 'syncing' | 'synced' | 'attention' | 'error' | 'stopping' | 'stopped' | 'stopError'
 	lastConfirmedAt?: number
 	confirmedImages?: number
 	phases?: CloudNotePhase[]
@@ -77,6 +77,8 @@ const safeErrors: Record<string, string> = {
 	cloud_cli_failed: '飞书 CLI 执行失败，请检查飞书授权、权限和网络。',
 	cloud_auth_required: '飞书授权已失效。请重新授权后重试。',
 	cloud_permission_denied: '飞书应用缺少所需权限。请检查应用权限后重新授权。',
+	cloud_delete_approval_required: '此文档需要删除审批。请在飞书中申请，审批完成后再核对删除结果。',
+	cloud_delete_failed: '飞书删除任务失败。请检查该文档的删除权限后重试。',
 	cloud_notes_image_invalid: '无法读取本篇图文的截图，请重新生成图文笔记。',
 	cloud_rate_limited: '飞书请求过多，请稍后重试。',
 	cloud_connection_failed: '无法启动内置飞书 CLI。',
@@ -140,6 +142,12 @@ export async function authorizeCloudNotes() { await withAuthorization('cloud_not
 export function useCloudNotesAuthorization() { return useSyncExternalStore(subscribe, () => authorization) }
 export async function checkCloudNotes() { return acceptSettings(await executeCloudNotes<CloudNotesSettings>({ op: 'check' })) }
 export async function setCloudNotesPaused(paused: boolean) { return acceptSettings(await cloudNotesInvoke<CloudNotesSettings>('cloud_notes_set_paused', { paused })) }
+export function beginCloudNoteStop(projectId: string, connectionId: string) {
+	return cloudNotesInvoke<void>('cloud_notes_begin_stop', { projectId, connectionId })
+}
+export function clearCloudNoteStop(projectId: string, connectionId: string) {
+	return cloudNotesInvoke<void>('cloud_notes_clear_stop', { projectId, connectionId })
+}
 export async function bindCloudNotesSpace(connectionId: string, accountId: string, spaceId: string, name: string) {
 	return acceptSettings(await cloudNotesInvoke<CloudNotesSettings>('cloud_notes_set_space', { connectionId, accountId, spaceId, name }))
 }
@@ -161,6 +169,7 @@ export function useCloudNoteStatus(job?: Pick<Job, 'cloudNoteId' | 'id'> | null)
 }
 export function setCloudNoteStatus(id: string, status?: CloudNoteStatus) {
 	if (!status) statuses.delete(id)
+	else if (status.state === 'stopped') statuses.set(id, { state: 'stopped', message: status.message })
 	else {
 		const previous = statuses.get(id)
 		const keepActivity = previous?.state === 'syncing' && ['synced', 'attention', 'error'].includes(status.state)
@@ -192,6 +201,7 @@ export function setCloudNoteProgress(id: string, state: 'queued' | 'syncing', ac
 interface Actions {
 	enable(name: string): Promise<void>
 	sync(job: Job, decision?: Decision, expected?: ComparedVersions): Promise<void>
+	cancel(job: Job): Promise<void>
 }
 let actions: Actions | undefined
 export function registerCloudNoteActions(next: Actions) {
@@ -203,4 +213,7 @@ export function requestCloudNotesEnable(name: string) {
 }
 export function requestCloudNoteSync(job: Job, decision?: Decision, expected?: ComparedVersions) {
 	return actions?.sync(job, decision, expected) ?? Promise.reject(new Error('请从 Sonatario 主窗口同步。'))
+}
+export function requestCloudNoteCancel(job: Job) {
+	return actions?.cancel(job) ?? Promise.reject(new Error('请从 Sonatario 主窗口取消同步。'))
 }

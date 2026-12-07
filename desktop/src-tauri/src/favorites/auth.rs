@@ -1,6 +1,6 @@
 //! App-owned platform login. Raw cookies stay in native memory and private local files.
 use super::{
-    storage,
+    douyin_cli, storage,
     types::{AuthStatus, Platform, Session},
 };
 use crate::cmd::media_auth;
@@ -207,10 +207,7 @@ fn principal<'a>(platform: Platform, cookies: &'a [Cookie]) -> Result<&'a Cookie
             auth_cookie(cookies, &["SID", "__Secure-1PSID", "__Secure-3PSID"]).ok_or_else(invalid)?;
             auth_cookie(cookies, &["SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID"]).ok_or_else(invalid)
         }
-        Platform::Douyin => {
-            auth_cookie(cookies, &["sessionid", "sessionid_ss", "sid_guard"]).ok_or_else(invalid)?;
-            auth_cookie(cookies, &["uid_tt", "uid_tt_ss", "sessionid", "sessionid_ss", "sid_guard"]).ok_or_else(invalid)
-        }
+        Platform::Douyin => Err(eyre!("请使用抖音官方 CLI 扫码授权。")),
     }
 }
 
@@ -260,6 +257,8 @@ fn bilibili_session(app: &AppHandle) -> Result<Option<Session>> {
 pub fn status(app: &AppHandle, platform: Platform) -> Result<AuthStatus> {
     let account = if platform == Platform::Bilibili {
         bilibili_session(app)?.map(|session| session.account_key)
+    } else if platform == Platform::Douyin {
+        douyin_cli::binding(app)?
     } else {
         read_saved(app, platform)?
             .and_then(|jar| parse_jar(platform, jar.as_bytes(), now()).ok())
@@ -285,6 +284,12 @@ fn read_saved(app: &AppHandle, platform: Platform) -> Result<Option<String>> {
 }
 
 pub fn session(app: &AppHandle, platform: Platform) -> Result<Session> {
+    if platform == Platform::Douyin {
+        return Ok(Session {
+            jar: String::new(),
+            account_key: douyin_cli::binding(app)?.ok_or_else(|| eyre!("请先扫码连接抖音官方 CLI。"))?,
+        });
+    }
     if platform == Platform::Bilibili {
         return bilibili_session(app)?.ok_or_else(invalid);
     }
@@ -306,7 +311,7 @@ pub fn start_login(app: &AppHandle, platform: Platform) -> Result<()> {
     LOGIN_REVISIONS.lock().map_err(|_| unavailable())?[index(platform)] = Some(expected);
     let (url, title) = match platform {
         Platform::Youtube => ("https://www.youtube.com/", "连接 YouTube · 登录后返回 Sonatario 完成连接"),
-        Platform::Douyin => ("https://www.douyin.com/", "连接抖音 · 登录后返回 Sonatario 完成连接"),
+        Platform::Douyin => return Err(eyre!("请使用抖音官方 CLI 扫码授权。")),
         Platform::Bilibili => unreachable!(),
     };
     // Incognito avoids sharing a platform login with the main application webview.
@@ -332,8 +337,7 @@ fn browser_cookies(app: &AppHandle, platform: Platform) -> Result<Vec<Cookie>> {
     let window = app.get_webview_window(&label(platform)).ok_or_else(unavailable)?;
     let urls: &[&str] = match platform {
         Platform::Youtube => &["https://www.youtube.com/", "https://youtube.com/"],
-        Platform::Douyin => &["https://www.douyin.com/", "https://douyin.com/", "https://sso.douyin.com/"],
-        Platform::Bilibili => return Err(unavailable()),
+        Platform::Douyin | Platform::Bilibili => return Err(unavailable()),
     };
     let mut cookies = Vec::new();
     for address in urls {
@@ -434,6 +438,9 @@ fn read_import(path: &Path) -> Result<Vec<u8>> {
 }
 
 pub async fn import_cookies(app: &AppHandle, platform: Platform) -> Result<Option<AuthStatus>> {
+    if platform == Platform::Douyin {
+        return Err(eyre!("抖音收藏使用官方 CLI，请扫码连接。"));
+    }
     if platform == Platform::Bilibili {
         return match media_auth::import_bilibili_cookies(app.clone())
             .await
@@ -480,7 +487,6 @@ pub fn download_jar(app: &AppHandle, url: &str, directory: &Path) -> Result<Opti
     let parsed = Url::parse(url).map_err(|_| eyre!("媒体链接格式无效"))?;
     let platform = match parsed.host_str() {
         Some(host) if scoped_domain(Platform::Youtube, host) || host == "youtu.be" => Platform::Youtube,
-        Some(host) if scoped_domain(Platform::Douyin, host) => Platform::Douyin,
         _ => return Ok(None),
     };
     if parsed.scheme() != "https"

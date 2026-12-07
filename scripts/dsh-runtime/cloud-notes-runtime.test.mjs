@@ -85,3 +85,32 @@ test('legacy MCP transports and unknown errors cannot escape the host envelope',
 		assert.equal(result.stderr, '')
 	} finally { await rm(directory, { recursive: true, force: true }) }
 })
+
+test('confirmed Wiki cancellation uses the packed runtime contract and a Docx-specific missing receipt', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'cloud-runtime-delete-'))
+	try {
+		const command = join(directory, 'lark-cli')
+		const capture = join(directory, 'calls')
+		await writeFile(command, `#!${process.execPath}
+const args = process.argv.slice(2), assert = require('node:assert/strict');
+const op = args[0] === 'api' ? args[2] : args.slice(0, 3).join(' ');
+require('node:fs').appendFileSync(process.env.CAPTURE, op+'\\n');
+let data;
+if (op === '/open-apis/authen/v1/user_info') data = {open_id:'fixture-user'};
+else if (op === 'wiki spaces get') data = {space:{space_id:'space_1',name:'Wiki',visibility:'private',open_sharing:'closed'}};
+else if (op === 'wiki spaces get_node') data = {node:{space_id:'space_1',node_token:'node_1',obj_token:'doc_1',obj_type:'docx',node_type:'origin'}};
+else if (args[1] === '+node-delete') {
+  assert.ok(args.includes('--include-children=false') && args.includes('--yes') && args.includes('--node-token=node_1'));
+  data = {space_id:'space_1',node_token:'node_1',obj_type:'wiki',include_children:false,ready:true,failed:false,status:'success'};
+} else if (op === '/open-apis/docx/v1/documents/doc_1') {
+  console.error(JSON.stringify({ok:false,identity:'user',error:{type:'api_error',code:1770003}})); process.exit(4);
+} else process.exit(2);
+console.log(JSON.stringify({ok:true,identity:'user',data}));`)
+		await chmod(command, 0o700)
+		const result = await run({ request: { op: 'deleteDoc', expectedAccountId: 'fixture-user', operationId: 'op_0123456789abcdef',
+			spaceId: 'space_1', nodeToken: 'node_1', docToken: 'doc_1' }, transport: { type: 'lark-cli', command, env: { CAPTURE: capture } } }, directory)
+		assert.equal(result.code, 0)
+		assert.deepEqual(JSON.parse(result.stdout), { ok: true, data: { deleted: true } })
+		assert.equal((await readFile(capture, 'utf8')).trim().split('\n').length, 5)
+	} finally { await rm(directory, { recursive: true, force: true }) }
+})

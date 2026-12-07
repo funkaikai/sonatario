@@ -18,7 +18,9 @@ const errors: Record<Operation, string> = {
 	clear: '未能清除登录态，请重试。',
 }
 
-export function MediaAuthSection() {
+export function MediaAuthSection({ onStatusChange }: {
+	onStatusChange?: (status: BilibiliAuthStatus, credentialsChanged: boolean) => void
+}) {
 	const [status, setStatus] = useState<BilibiliAuthStatus | null>(null)
 	const [busy, setBusy] = useState<Operation | null>('status')
 	const [error, setError] = useState('')
@@ -36,7 +38,10 @@ export function MediaAuthSection() {
 		setError('')
 		try {
 			const next = await (operation === 'status' ? bilibiliAuthStatus() : operation === 'import' ? importBilibiliCookies() : clearBilibiliAuth())
-			if (active.current && generation.current === request && next) setStatus(next)
+			if (active.current && generation.current === request && next) {
+				setStatus(next)
+				onStatusChange?.(next, operation !== 'status')
+			}
 			if (next && operation !== 'status') notifyFavoritesChanged()
 		} catch {
 			// A native failure must not render raw file paths, Cookie data or process output.
@@ -70,12 +75,15 @@ export function MediaAuthSection() {
 		let timer = 0
 		function check() {
 			const remaining = expiresAt - Date.now()
-			if (remaining <= 0) setStatus({ ...current, state: 'expired' })
-			else timer = window.setTimeout(check, Math.min(remaining, 60_000))
+			if (remaining <= 0) {
+				const expired = { ...current, state: 'expired' } as const
+				setStatus(expired)
+				onStatusChange?.(expired, false)
+			} else timer = window.setTimeout(check, Math.min(remaining, 60_000))
 		}
 		check()
 		return () => window.clearTimeout(timer)
-	}, [status])
+	}, [status, onStatusChange])
 
 	function openQr(open: boolean) {
 		if (open && busyRef.current) return
@@ -88,7 +96,7 @@ export function MediaAuthSection() {
 	const accountLabel = status?.state === 'ready' && status.accountName ? `已登录：${status.accountName}` : null
 
 	return (
-		<SettingsGroup title="B 站登录态" description="登录一次即可读取 B 站收藏夹，也可下载账号有权访问的视频。">
+		<SettingsGroup title="B 站账号" description="登录一次即可读取 B 站收藏夹，也可下载账号有权访问的视频。">
 			<div aria-busy={busy !== null}>
 				<SettingsRow
 					label={accountLabel ?? (status ? statusLabels[status.state] : busy === 'status' ? '正在读取登录态…' : '状态暂不可用')}
@@ -129,7 +137,11 @@ export function MediaAuthSection() {
 			<SettingsNote>仅保留 B 站域名的 Cookie。登录后可返回失败任务重试。平台仍可能拒绝访问。</SettingsNote>
 			<SettingsNote>退出登录会清除本地授权，同时影响收藏同步与后续下载。已运行的下载需取消任务才能停止使用其凭据副本。导入的原文件由你自行保管。</SettingsNote>
 			<BilibiliQrDialog open={qrOpen} onOpenChange={openQr} onAuthenticated={(auth) => {
-				if (active.current) { setStatus(auth); setError('') }
+				if (active.current) {
+					setStatus(auth)
+					setError('')
+					onStatusChange?.(auth, true)
+				}
 				notifyFavoritesChanged()
 			}} />
 		</SettingsGroup>

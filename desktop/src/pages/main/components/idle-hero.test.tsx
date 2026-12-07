@@ -274,13 +274,13 @@ describe('统一转录输入框', () => {
 		expect(screen.getByText('正在下载媒体 · 42%')).toBeTruthy()
 	})
 
-	it('opens dedicated login settings for a failed Bilibili download', () => {
+	it('opens the shared Bilibili account and favorites page for a failed download', () => {
 		session.composer.items = [
 			{ id: 'bilibili', input: 'https://www.bilibili.com/video/BV1ffso6xEyP/', label: 'B 站视频', kind: 'url', stage: 'error', progress: null, error: '平台拒绝访问（HTTP 412）' },
 		]
 		render(<MediaInputProgress />)
-		fireEvent.click(screen.getByRole('button', { name: 'B 站登录态' }))
-		expect(mocks.openSettingsSection).toHaveBeenCalledExactlyOnceWith('media-auth')
+		fireEvent.click(screen.getByRole('button', { name: '管理 B 站登录' }))
+		expect(mocks.openSettingsSection).toHaveBeenCalledExactlyOnceWith('favorites-bilibili')
 	})
 
 	it('directs CDN refusal to network settings while preserving login actions for other failures', () => {
@@ -288,12 +288,12 @@ describe('统一转录输入框', () => {
 			{ id: 'bilibili', input: 'https://www.bilibili.com/video/BVtest/', label: 'B 站视频', kind: 'url', stage: 'error', progress: null, error: 'B 站视频服务器拒绝下载（HTTP 567）；本次已携带登录态' },
 		]
 		const { rerender } = render(<MediaInputProgress />)
-		expect(screen.queryByRole('button', { name: 'B 站登录态' })).toBeNull()
+		expect(screen.queryByRole('button', { name: '管理 B 站登录' })).toBeNull()
 		fireEvent.click(screen.getByRole('button', { name: '网络代理设置' }))
 		expect(mocks.openSettingsSection).toHaveBeenCalledExactlyOnceWith('network-proxy')
 		session.composer.items.push({ id: 'auth', input: 'https://b23.tv/example', label: '另一条视频', kind: 'url', stage: 'error', progress: null, error: '登录态已失效' })
 		rerender(<MediaInputProgress />)
-		expect(screen.getByRole('button', { name: 'B 站登录态' })).toBeTruthy()
+		expect(screen.getByRole('button', { name: '管理 B 站登录' })).toBeTruthy()
 		expect(screen.getByRole('button', { name: '网络代理设置' })).toBeTruthy()
 	})
 

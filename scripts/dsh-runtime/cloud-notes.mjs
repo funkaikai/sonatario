@@ -11,6 +11,7 @@ const PUBLIC_CODES = new Set([
 	'cloud_input_too_large', 'cloud_result_too_large', 'cloud_connection_failed', 'cloud_capability_denied',
 	'cloud_missing_capability', 'cloud_timeout', 'cloud_tool_failed', 'cloud_remote_error', 'cloud_execution_failed',
 	'cloud_auth_required', 'cloud_permission_denied', 'cloud_confirmation_required',
+	'cloud_delete_approval_required', 'cloud_delete_failed', 'cloud_doc_not_found', 'cloud_wiki_not_found',
 	'ambiguous_recovery', 'content_limit', 'identity_changed', 'incomplete_pagination', 'invalid_api_result',
 	'invalid_content', 'invalid_identifier', 'invalid_operation', 'invalid_request', 'invalid_revision', 'invalid_title',
 	'missing_precondition', 'original_changed', 'remote_changed', 'result_uncertain', 'space_not_private',

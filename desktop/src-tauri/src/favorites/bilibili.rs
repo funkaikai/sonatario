@@ -20,7 +20,7 @@ struct Envelope<T> {
 fn checked<T: DeserializeOwned>(value: Envelope<T>) -> Result<T> {
     match value.code {
         0 => value.data.ok_or_else(|| eyre!("B 站收藏清单格式不完整")),
-        -101 | -111 => bail!("B 站登录态已失效，请在浏览器登录后重新连接"),
+        -101 | -111 => bail!("B 站登录态已失效，请在「设置 → B 站收藏」重新登录"),
         -352 | -412 | -509 => bail!("B 站暂时限制收藏访问，请稍后手动重试"),
         _ => bail!("B 站收藏请求被拒绝，请检查登录态和收藏夹访问权限"),
     }

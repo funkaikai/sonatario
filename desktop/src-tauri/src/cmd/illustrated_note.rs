@@ -147,7 +147,7 @@ pub async fn create_illustrated_note(
             "视频下载失败，请检查网络与平台登录态后重试",
             "图文笔记处理超时，请选择较短的视频",
             "FFmpeg 不可用，请重新安装应用",
-            "B 站登录态已过期，请在设置中的 B 站登录态中重新扫码登录或导入后重试",
+            super::media_auth::BILIBILI_AUTH_EXPIRED_MESSAGE,
         ];
         error(
             "illustration_failed",

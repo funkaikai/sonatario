@@ -10,6 +10,9 @@ export const cloudPhaseLabels: Record<CloudNotePhase, string> = {
 }
 
 export function cloudStatusLabel(status: CloudNoteStatus | undefined, paused: boolean) {
+	if (status?.state === 'stopping') return '正在取消同步'
+	if (status?.state === 'stopError') return '取消结果待处理'
+	if (status?.state === 'stopped') return '已取消同步'
 	if (paused) return '已暂停'
 	if (!status) return '尚未核对'
 	switch (status.state) {

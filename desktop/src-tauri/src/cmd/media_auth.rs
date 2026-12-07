@@ -16,6 +16,8 @@ use tempfile::NamedTempFile;
 use tokio::sync::oneshot;
 use url::Url;
 
+pub(super) const BILIBILI_AUTH_EXPIRED_MESSAGE: &str = "B 站登录态已过期，请在「设置 → B 站收藏」重新扫码登录或导入 Cookie 文件后重试。";
+
 const MAX_IMPORT_BYTES: usize = 1024 * 1024;
 const MAX_COOKIES: usize = 512;
 static AUTH: Lazy<Mutex<AuthStore>> = Lazy::new(|| Mutex::new(AuthStore::default()));
@@ -459,9 +461,7 @@ pub(crate) fn download_cookies(url: &str, directory: &Path) -> Result<Option<Dow
         return Err(eyre!("使用 B 站登录态时请提供 HTTPS 链接"));
     }
     if credentials.status(current_time).state != "ready" {
-        return Err(eyre!(
-            "B 站登录态已过期，请在设置中的 B 站登录态中重新扫码登录或导入后重试"
-        ));
+        return Err(eyre!(BILIBILI_AUTH_EXPIRED_MESSAGE));
     }
     cookie_file(credentials, directory, current_time).map(Some)
 }

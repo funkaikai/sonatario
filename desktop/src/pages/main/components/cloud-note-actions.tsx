@@ -8,6 +8,7 @@ import { Spinner } from '~/components/ui/spinner'
 import { requestCloudNoteSync, useCloudNotesSettings, useCloudNoteStatus, type CloudNoteStatus, type ComparedVersions, type Decision } from '~/lib/cloud-notes'
 import { NOTE_TEXT_LIMIT } from '~/lib/notes'
 import { cloudConfirmedTime, cloudStatusLabel } from '~/lib/cloud-note-display'
+import { CloudNoteStopAction } from './cloud-note-stop-action'
 import type { Job } from '../hooks/transcribe-queue-types'
 
 const progressLabels = {
@@ -62,6 +63,7 @@ export function CloudNoteActions({ job, editing }: { job: Job; editing: boolean 
 
 	const blocked = busy || !settings?.enabled || Boolean(settings.paused || editing || job.noteUnsaved || job.savingMedia)
 	const progress = status?.state === 'queued' || status?.state === 'syncing' ? status.state : undefined
+	const stopping = status?.state === 'stopping' || status?.state === 'stopError'
 	const comparing = status?.state === 'attention' && status.localBody !== undefined && status.remoteBody !== undefined
 	const reviewOutdated = Boolean(review && (!status || !comparing || !sameVersions(review, status)))
 	const mergedTooLarge = Boolean(merged && new TextEncoder().encode(merged.body).length > NOTE_TEXT_LIMIT)
@@ -112,11 +114,12 @@ export function CloudNoteActions({ job, editing }: { job: Job; editing: boolean 
 				</Button>}
 				{comparing && status && <Button type="button" size="sm" variant="outline" className="h-7" disabled={busy}
 					onClick={() => { setError(''); setReview(comparedVersions(status)) }}>查看差异</Button>}
-				<Button type="button" size="sm" variant={comparing ? 'ghost' : 'outline'} className="h-7"
+				{settings?.enabled && <CloudNoteStopAction key={job.id} job={job} status={status} />}
+				{!stopping && <Button type="button" size="sm" variant={comparing ? 'ghost' : 'outline'} className="h-7"
 					disabled={blocked || Boolean(progress)} onClick={() => void sync()}>
 					{(busy || progress) && <Spinner className="h-3.5 w-3.5" />}
-					{progress ? progressLabels[progress] : status?.state === 'error' ? '重试' : status ? '立即同步' : job.savedPath ? '同步到飞书' : '保存并同步到飞书'}
-				</Button>
+					{progress ? progressLabels[progress] : status?.state === 'stopped' ? '重新同步到飞书' : status?.state === 'error' ? '重试' : status ? '立即同步' : job.savedPath ? '同步到飞书' : '保存并同步到飞书'}
+				</Button>}
 			</div>
 			{error && !review && <p role="alert" className="w-full text-destructive">{error}</p>}
 			<Dialog open={Boolean(review)} onOpenChange={(open) => { if (!open && !busy) closeReview() }}>

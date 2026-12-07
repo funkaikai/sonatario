@@ -273,7 +273,7 @@ impl DownloadFailure {
                 "B 站拒绝访问（HTTP 412）；本次已携带登录态，仍未通过访问检查。请在浏览器确认该视频能否播放，或更新授权登录态后手动重试"
             }
             ("platform_blocked", false) if self.http_status == Some(412) => {
-                "B 站拒绝访问（HTTP 412）；本次下载未携带登录态。可在设置中的 B 站登录态中扫码登录或导入后手动重试；登录不保证平台放行"
+                "B 站拒绝访问（HTTP 412）；本次下载未携带登录态。可在「设置 → B 站收藏」扫码登录或导入 Cookie 文件后手动重试。登录不保证平台放行。"
             }
             ("bilibili_api_rejected", true) => {
                 "B 站拒绝了播放信息请求（业务校验失败）；本次已携带登录态，仍未通过检查。请在浏览器确认能否播放后手动重试"
@@ -581,6 +581,7 @@ mod tests {
     fn bilibili_rejection_message_reports_the_actual_cookie_attempt() {
         let failure = DownloadFailure::classify("HTTP Error 412: Precondition Failed");
         assert!(failure.user_message(true, false).contains("未携带登录态"));
+        assert!(failure.user_message(true, false).contains("设置 → B 站收藏"));
         assert!(failure.user_message(true, false).contains("登录不保证"));
         assert!(failure.user_message(true, true).contains("已携带登录态"));
         assert_eq!(failure.user_message(false, true), failure.message);

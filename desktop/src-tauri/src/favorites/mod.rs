@@ -3,6 +3,8 @@ mod bilibili;
 mod catalog;
 pub mod commands;
 mod douyin;
+mod douyin_cli;
+mod douyin_cli_path;
 mod platforms;
 mod storage;
 mod types;

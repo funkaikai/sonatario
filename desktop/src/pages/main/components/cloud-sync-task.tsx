@@ -3,6 +3,7 @@ import { useCloudNoteStatus, useCloudNotesSettings } from '~/lib/cloud-notes'
 import { cloudConfirmedTime, cloudPhaseLabels, cloudStatusLabel } from '~/lib/cloud-note-display'
 import type { Job } from '../hooks/transcribe-queue-types'
 import { ArticleTaskRow } from './article-task-row'
+import { CloudNoteStopAction } from './cloud-note-stop-action'
 import { useEffect, useState } from 'react'
 
 function ActivityAge({ since, latest, queued }: { since: number; latest?: number; queued: boolean }) {
@@ -21,16 +22,17 @@ export function CloudSyncTask({ job, expanded, onToggle }: { job: Job; expanded:
 	const settings = useCloudNotesSettings()
 	if (!status && !job.cloudNoteId) return null
 	const paused = Boolean(settings?.paused)
+	const stopping = status?.state === 'stopping' || status?.state === 'stopError' || status?.state === 'stopped'
 	const label = cloudStatusLabel(status, paused)
 	const confirmed = cloudConfirmedTime(status?.lastConfirmedAt)
 	const kind = status?.kind === 'illustrated' ? '图文笔记' : status?.kind === 'reading' ? '阅读稿' : undefined
-	const tone = paused ? 'neutral' : status?.state === 'error' ? 'error' : status?.state === 'attention' ? 'warning'
+	const tone = status?.state === 'stopError' ? 'warning' : status?.state === 'stopping' ? 'active' : paused ? 'neutral' : status?.state === 'error' ? 'error' : status?.state === 'attention' ? 'warning'
 		: status?.state === 'synced' ? 'success' : status?.state === 'syncing' ? 'active' : 'neutral'
 	return <ArticleTaskRow label="飞书同步" status={label} tone={tone} icon={Cloud} expanded={expanded} onToggle={onToggle}>
 		<div className="space-y-2 break-words text-xs leading-relaxed text-muted-foreground">
 			{kind && <p>同步内容 · {kind}{kind === '图文笔记' && status?.confirmedImages ? ` · 上次确认 ${status.confirmedImages} 张图片` : ''}</p>}
 			{confirmed && <p>上次确认 · {confirmed}</p>}
-			{paused ? <p>可在设置的「云笔记」中恢复同步。</p> : <>
+			{paused && !stopping ? <p>可在设置的「云笔记」中恢复同步。</p> : <>
 				{(status?.state === 'queued' || status?.state === 'syncing') && status.activitySince !== undefined &&
 					<ActivityAge since={status.activitySince} latest={status.lastProgressAt} queued={status.state === 'queued'} />}
 				{status?.state === 'queued' && <p>{status.ahead ? `前面还有 ${status.ahead} 项任务，轮到本篇后会自动开始。` : '等待开始处理本篇。'}</p>}
@@ -50,6 +52,7 @@ export function CloudSyncTask({ job, expanded, onToggle }: { job: Job; expanded:
 				{!status && <p>正在读取本篇的同步记录。</p>}
 				{status?.state === 'synced' && !status.message && !confirmed && <p>本机已保存飞书确认过的版本。</p>}
 			</>}
+			{settings?.enabled && <CloudNoteStopAction key={job.id} job={job} status={status} />}
 		</div>
 	</ArticleTaskRow>
 }

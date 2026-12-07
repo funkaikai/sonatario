@@ -256,8 +256,8 @@ export function MediaInputProgress({ compact = false }: { compact?: boolean }) {
 						</Button>
 					)}
 					{failedBilibili && (
-						<Button type="button" variant="ghost" size="sm" disabled={busy} className="h-8 rounded-full text-xs" onClick={() => openSettingsSection('media-auth')}>
-							B 站登录态
+						<Button type="button" variant="ghost" size="sm" disabled={busy} className="h-8 rounded-full text-xs" onClick={() => openSettingsSection('favorites-bilibili')}>
+							管理 B 站登录
 						</Button>
 					)}
 					{needsHarnessConfiguration ? <Button type="button" variant="ghost" size="sm" disabled={busy} className="h-8 rounded-full text-xs" onClick={() => openSettingsSection('ai')}>

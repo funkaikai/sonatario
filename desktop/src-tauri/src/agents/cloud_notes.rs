@@ -1,5 +1,6 @@
 //! App-owned credentials and the isolated DSH cloud notes runner.
 mod progress;
+mod stop;
 
 use super::{
     codex_auth::{private_directory, read_optional, staged_file},
@@ -24,7 +25,7 @@ const RUN_LIMIT: u64 = 8 * 1024 * 1024;
 const ACTIVE_TASK: &str = "cloud-notes-task";
 static SETTINGS: Mutex<()> = Mutex::new(());
 static JOURNAL: Mutex<()> = Mutex::new(());
-const SCOPES: &str = "offline_access contact:user.base:readonly wiki:wiki docx:document docs:document.media:upload";
+const SCOPES: &str = "offline_access contact:user.base:readonly wiki:wiki wiki:node:create wiki:space:read docx:document docs:document.media:upload";
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -202,7 +203,6 @@ fn check_task_scope(root: &Path, saved: &Preferences, request: &Value, op: &str)
     if op == "check" {
         return Ok(());
     }
-    let _guard = JOURNAL.lock().map_err(|_| io_error())?;
     let raw = read_optional(&root.join("sync.json"), STATE_LIMIT)
         .map_err(|_| io_error())?
         .ok_or_else(invalid)?;
@@ -224,7 +224,16 @@ fn check_task_scope(root: &Path, saved: &Preferences, request: &Value, op: &str)
         return Err(invalid());
     }
     let links = journal["links"].as_object().ok_or_else(invalid)?;
+    if op == "deleteDoc" {
+        return stop::authorize_delete(&journal, request);
+    }
     let valid = links.values().any(|link| {
+        if !link["stop"].is_null() && !(op == "recoverDoc" && link["stop"]["state"] == "requested") {
+            return false;
+        }
+        if op == "recoverDoc" && saved.paused && link["stop"]["state"] != "requested" {
+            return false;
+        }
         if matches!(op, "create" | "recoverDoc") {
             return link["document"].is_null() && link["attempted"] == true && link["operationId"] == request["operationId"];
         }
@@ -452,7 +461,10 @@ pub async fn cloud_notes_execute(
     progress_id: Option<String>,
     state: State<'_, AgentState>,
 ) -> Result<Value, AgentError> {
-    if progress_id.as_ref().is_some_and(|value| !uuid::Uuid::parse_str(value).is_ok_and(|id| id.to_string() == *value)) {
+    if progress_id
+        .as_ref()
+        .is_some_and(|value| !uuid::Uuid::parse_str(value).is_ok_and(|id| id.to_string() == *value))
+    {
         return Err(invalid());
     }
     let root = root(&app)?;
@@ -467,12 +479,13 @@ pub async fn cloud_notes_execute(
         "read",
         "seed",
         "write",
+        "deleteDoc",
     ]
     .contains(&op.as_str())
     {
         return Err(invalid());
     }
-    if saved.paused && op != "check" {
+    if saved.paused && !matches!(op.as_str(), "check" | "deleteDoc" | "recoverDoc") {
         return Err(error("cloud_notes_paused", "云笔记同步已暂停。"));
     }
     if !["check", "init", "recoverSpace"].contains(&op.as_str())
@@ -480,11 +493,11 @@ pub async fn cloud_notes_execute(
     {
         return Err(invalid());
     }
-    check_task_scope(&root, &saved, &request, &op)?;
     if !saved.cli_configured {
         return Err(invalid());
     }
     let cid = saved.connection_id.as_deref().ok_or_else(invalid)?;
+    let run = stop::Run::begin(&state, &root, &saved, &request, &op)?;
     if op != "check" {
         request["expectedAccountId"] = json!(saved.account_id.as_deref().ok_or_else(invalid)?);
         if let Some(tenant) = &saved.tenant_id {
@@ -533,12 +546,11 @@ pub async fn cloud_notes_execute(
         private_directory(&receipts).map_err(|_| io_error())?;
         command.env("CLOUD_NOTES_IMAGE_RECEIPTS", receipts.join(format!("{operation}.json")));
     }
-    let cancel = state.begin(ACTIVE_TASK)?;
     let result = runner::run(
         command,
         input,
         Duration::from_secs(900),
-        &cancel,
+        &run.cancellation,
         |pid| state.process(ACTIVE_TASK, pid),
         |line| {
             if let Some(id) = progress_id.as_deref() {
@@ -548,7 +560,6 @@ pub async fn cloud_notes_execute(
         },
     )
     .await;
-    state.finish(ACTIVE_TASK);
     result?;
     let unknown = || error("cloud_notes_result_unknown", "未取得完整同步结果，需要先核对飞书状态。");
     let raw = read_optional(&output, RUN_LIMIT)
@@ -560,6 +571,9 @@ pub async fn cloud_notes_execute(
             .as_str()
             .filter(|value| safe_id(value))
             .unwrap_or("cloud_notes_result_unknown");
+        if op == "deleteDoc" && code == "cloud_delete_failed" && request["taskId"].is_string() {
+            stop::forget_failed_task(&root, cid, &request)?;
+        }
         if code == "identity_changed" || code == "cloud_auth_required" {
             let _guard = SETTINGS.lock().map_err(|_| io_error())?;
             let mut current = load(&root)?;
@@ -571,6 +585,9 @@ pub async fn cloud_notes_execute(
         return Err(error(code, "云笔记任务未完成，请检查连接和远端状态。"));
     }
     let data = envelope.get("data").ok_or_else(unknown)?;
+    if op == "deleteDoc" {
+        stop::record_delete(&root, cid, &request, data)?;
+    }
     if op == "check" {
         let _guard = SETTINGS.lock().map_err(|_| io_error())?;
         let mut current = load(&root)?;
@@ -605,17 +622,17 @@ pub fn cloud_notes_read_state(app: AppHandle) -> Result<Option<String>, AgentErr
 
 #[tauri::command]
 pub fn cloud_notes_write_state(app: AppHandle, contents: String) -> Result<(), AgentError> {
-    let _guard = JOURNAL.lock().map_err(|_| io_error())?;
-    if contents.len() as u64 > STATE_LIMIT {
-        return Err(invalid());
-    }
-    let root = root(&app)?;
-    private_directory(&root).map_err(|_| io_error())?;
-    staged_file(&root, contents.as_bytes())
-        .map_err(|_| io_error())?
-        .persist(root.join("sync.json"))
-        .map_err(|_| io_error())?;
-    Ok(())
+    stop::write_snapshot(&root(&app)?, &contents)
+}
+
+#[tauri::command]
+pub fn cloud_notes_begin_stop(app: AppHandle, project_id: String, connection_id: String) -> Result<(), AgentError> {
+    stop::change_stop(&root(&app)?, &project_id, &connection_id, false)
+}
+
+#[tauri::command]
+pub fn cloud_notes_clear_stop(app: AppHandle, project_id: String, connection_id: String) -> Result<(), AgentError> {
+    stop::change_stop(&root(&app)?, &project_id, &connection_id, true)
 }
 
 #[cfg(test)]

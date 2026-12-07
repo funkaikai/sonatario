@@ -25,13 +25,29 @@ ${options.script ?? 'process.stdout.write(JSON.stringify({ok:true,identity:"user
   finally { await rm(folder, { recursive: true, force: true }) }
 }
 
-test('space creation uses typed confirmed command and stdin; other capabilities never gain --yes', () => {
+test('space creation uses typed confirmed command and stdin; document creation keeps its normal flags', () => {
   const body = { name: '转录知识库', description: 'Sonatario cloud notes v1; operation=0123456789abcdef', open_sharing: 'closed' }
   const command = buildLarkCommand('wiki.v2.space.create', { useUAT: true, data: body })
   assert.deepEqual(command.argv, ['wiki', 'spaces', 'create', '--yes', '--data', '-', '--as', 'user', '--format', 'json'])
   assert.deepEqual(JSON.parse(command.stdin), body)
   const node = buildLarkCommand('wiki.v2.spaceNode.create', { useUAT: true, path: { space_id: 'space_1' }, data: { title: '标题', obj_type: 'docx', node_type: 'origin' } })
   assert.equal(node.argv.includes('--yes'), false)
+})
+
+test('deletes only the specified wiki node, always preserves its subtree, and polls with a fixed scenario', () => {
+  const args = { useUAT: true, path: { space_id: 'space_1', node_token: 'node_1' } }
+  assert.deepEqual(buildLarkCommand('wiki.v2.spaceNode.delete', args).argv,
+    ['wiki', '+node-delete', '--space-id=space_1', '--node-token=node_1', '--obj-type', 'wiki', '--include-children=false', '--yes', '--as', 'user', '--format', 'json'])
+  assert.deepEqual(buildLarkCommand('wiki.v2.task.getDeleteNode', { useUAT: true, path: { task_id: 'task-7' } }).argv,
+    ['drive', '+task_result', '--scenario', 'wiki_delete_node', '--task-id=task-7', '--as', 'user', '--format', 'json'])
+  for (const extra of [{ data: { include_children: true } }, { params: { include_children: true } }, { useUAT: false }]) {
+    assert.throws(() => buildLarkCommand('wiki.v2.spaceNode.delete', { ...args, ...extra }), { code: 'cloud_invalid_request' })
+  }
+  for (const [provider, code] of [[131011, 'cloud_delete_approval_required'], [131006, 'cloud_permission_denied'],
+    [1770032, 'cloud_permission_denied'], [1770002, 'cloud_doc_not_found'], [1770003, 'cloud_doc_not_found'], [131005, 'cloud_wiki_not_found']]) {
+    const stderr = Buffer.from('CLI progress line\n' + JSON.stringify({ error: { type: 'api_error', code: provider } }, null, 2))
+    assert.throws(() => normalizeLarkResult(Buffer.alloc(0), stderr, 1), { code })
+  }
 })
 
 test('exact Docx HTTP verbs, revisions and idempotency tokens are preserved', () => {

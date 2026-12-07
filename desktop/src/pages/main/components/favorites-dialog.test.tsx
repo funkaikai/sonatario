@@ -18,9 +18,35 @@ beforeEach(() => {
 	session = { inputBusy: false, preference: { modelPath: '/models/qwen' }, composer: { submitFavorites: vi.fn(() => true) }, resumeInput: vi.fn() }
 	mocks.favorites.mockImplementation(() => favorites)
 	mocks.session.mockImplementation(() => session)
+	mocks.settings.mockClear()
 })
 afterEach(cleanup)
 describe('favorites inbox', () => {
+	const platforms = [
+		['bilibili', 'B 站收藏'], ['youtube', 'YouTube 收藏'], ['douyin', '抖音收藏'],
+	] as const
+	it.each(platforms)('opens %s settings directly from its selected folder', (platform, label) => {
+		favorites.catalog.sources = [{ ...source, platform }]
+		render(<FavoritesDialog />)
+		fireEvent.change(screen.getByRole('combobox', { name: '收藏来源' }), { target: { value: source.id } })
+		fireEvent.click(screen.getByRole('button', { name: `${label}设置` }))
+		expect(favorites.setOpen).toHaveBeenCalledWith(false)
+		expect(mocks.settings).toHaveBeenCalledExactlyOnceWith(`favorites-${platform}`)
+	})
+	it('offers every platform in all sources, including those without configured folders', async () => {
+		render(<FavoritesDialog />)
+		fireEvent.keyDown(screen.getByRole('button', { name: '收藏设置' }), { key: 'ArrowDown' })
+		for (const [, label] of platforms) expect(await screen.findByRole('menuitem', { name: label })).toBeTruthy()
+		expect(mocks.settings).not.toHaveBeenCalled()
+		fireEvent.click(screen.getByRole('menuitem', { name: '抖音收藏' }))
+		expect(mocks.settings).toHaveBeenCalledExactlyOnceWith('favorites-douyin')
+	})
+	it.each(platforms)('can connect %s from an empty inbox', (platform, label) => {
+		favorites.catalog.sources = []
+		render(<FavoritesDialog />)
+		fireEvent.click(screen.getByRole('button', { name: label }))
+		expect(mocks.settings).toHaveBeenCalledExactlyOnceWith(`favorites-${platform}`)
+	})
 	it('never submits during display or sync, caps explicit selection, then enqueues the chosen batch', async () => {
 		render(<FavoritesDialog />)
 		expect(session.composer.submitFavorites).not.toHaveBeenCalled()
